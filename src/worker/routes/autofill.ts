@@ -14,8 +14,8 @@ import {
   sourceConfigured,
   undoAutofill,
   itemSeason,
-  AUTOFILL_FIELDS,
 } from '../autofill/service'
+import { AUTOFILL_FIELDS } from '../../shared/fields'
 import type { AutofillKind } from '../../shared/types'
 import { findCategoryCapabilities } from '../../shared/categories'
 import { readCategories } from './settings'
@@ -85,7 +85,7 @@ autofillRoutes.post('/preview', async (c) => {
 autofillRoutes.post('/apply', async (c) => {
   const data = await readBody(c, autofillApplySchema)
   if (data instanceof Response) return data
-  const invalid = data.fields.filter((f) => !(AUTOFILL_FIELDS as readonly string[]).includes(f))
+  const invalid = data.fields.filter((f) => !AUTOFILL_FIELDS.includes(f))
   if (invalid.length) return c.json({ error: `不支持自动补全的字段：${invalid.join('、')}` }, 400)
   if (!sourceConfigured(c.env, data.source)) {
     return c.json(

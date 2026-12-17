@@ -1,53 +1,38 @@
 import { Hono } from 'hono'
 import { fieldRenameSchema, readBody } from '../validate'
 import { parseArr, nowISO, batchInChunks } from '../db'
-import type { FieldName } from '../../shared/types'
+import { VALUE_FIELDS } from '../../shared/fields'
+import type { ItemFieldDef } from '../../shared/fields'
 
-const FIELDS: FieldName[] = ['tags', 'regions', 'authors', 'directors', 'actors', 'channel']
-const ARRAY_FIELDS = new Set<FieldName>(['tags', 'regions', 'authors', 'directors', 'actors'])
+/** 枚举某字段全部取值与条目计数（数组字段展开 JSON，单值字段直接分组） */
+function valueCounts(db: D1Database, field: ItemFieldDef) {
+  const sql = field.array
+    ? `SELECT je.value AS v, COUNT(DISTINCT i.id) AS n FROM items i, json_each(i.${field.key}) je
+       GROUP BY je.value ORDER BY n DESC, v COLLATE NOCASE`
+    : `SELECT ${field.key} AS v, COUNT(*) AS n FROM items i WHERE i.${field.key} <> ''
+       GROUP BY ${field.key} ORDER BY n DESC, v COLLATE NOCASE`
+  return db.prepare(sql).all<{ v: string; n: number }>()
+}
 
 export const fieldsRoutes = new Hono<{ Bindings: Env }>()
 
 /** 筛选栏一次拉齐：类别与各字段的全部取值 + 年份范围 */
 fieldsRoutes.get('/facets', async (c) => {
-  const [cats, tags, regions, authors, directors, actors, channels, years] = await Promise.all([
+  const [cats, years, fieldResults] = await Promise.all([
     c.env.DB.prepare(`SELECT category AS v, COUNT(*) AS n FROM items GROUP BY category`).all<{ v: string; n: number }>(),
-    c.env.DB.prepare(
-      `SELECT je.value AS v, COUNT(DISTINCT i.id) AS n FROM items i, json_each(i.tags) je
-       GROUP BY je.value ORDER BY n DESC, v COLLATE NOCASE`
-    ).all<{ v: string; n: number }>(),
-    c.env.DB.prepare(
-      `SELECT je.value AS v, COUNT(DISTINCT i.id) AS n FROM items i, json_each(i.regions) je
-       GROUP BY je.value ORDER BY n DESC, v COLLATE NOCASE`
-    ).all<{ v: string; n: number }>(),
-    c.env.DB.prepare(
-      `SELECT je.value AS v, COUNT(DISTINCT i.id) AS n FROM items i, json_each(i.authors) je
-       GROUP BY je.value ORDER BY n DESC, v COLLATE NOCASE`
-    ).all<{ v: string; n: number }>(),
-    c.env.DB.prepare(
-      `SELECT je.value AS v, COUNT(DISTINCT i.id) AS n FROM items i, json_each(i.directors) je
-       GROUP BY je.value ORDER BY n DESC, v COLLATE NOCASE`
-    ).all<{ v: string; n: number }>(),
-    c.env.DB.prepare(
-      `SELECT je.value AS v, COUNT(DISTINCT i.id) AS n FROM items i, json_each(i.actors) je
-       GROUP BY je.value ORDER BY n DESC, v COLLATE NOCASE`
-    ).all<{ v: string; n: number }>(),
-    c.env.DB.prepare(
-      `SELECT channel AS v, COUNT(*) AS n FROM items WHERE channel <> ''
-       GROUP BY channel ORDER BY n DESC, v COLLATE NOCASE`
-    ).all<{ v: string; n: number }>(),
     c.env.DB.prepare(
       `SELECT MIN(year) AS y_min, MAX(year) AS y_max, COUNT(year) AS y_count FROM items`
     ).first<{ y_min: number | null; y_max: number | null; y_count: number }>(),
+    Promise.all(VALUE_FIELDS.map((f) => valueCounts(c.env.DB, f))),
   ])
+  const facets: Record<string, [string, number][]> = {}
+  VALUE_FIELDS.forEach((f, i) => {
+    if (!f.facetKey) return
+    facets[f.facetKey] = fieldResults[i].results.map((r) => [r.v, r.n])
+  })
   return c.json({
     categories: cats.results.map((r) => [r.v, r.n] as [string, number]),
-    tags: tags.results.map((r) => [r.v, r.n] as [string, number]),
-    regions: regions.results.map((r) => [r.v, r.n] as [string, number]),
-    authors: authors.results.map((r) => [r.v, r.n] as [string, number]),
-    directors: directors.results.map((r) => [r.v, r.n] as [string, number]),
-    actors: actors.results.map((r) => [r.v, r.n] as [string, number]),
-    channels: channels.results.map((r) => [r.v, r.n] as [string, number]),
+    ...facets,
     year_min: years?.y_min ?? null,
     year_max: years?.y_max ?? null,
     year_count: years?.y_count ?? 0,
@@ -56,36 +41,28 @@ fieldsRoutes.get('/facets', async (c) => {
 
 /** 某个多值字段的所有取值与条目计数（筛选下拉、字段管理页共用） */
 fieldsRoutes.get('/values', async (c) => {
-  const field = c.req.query('field') as FieldName | undefined
-  if (!field || !FIELDS.includes(field)) return c.json({ error: 'field 不合法' }, 400)
-
-  let rows: { results: { v: string; n: number }[] }
-  if (ARRAY_FIELDS.has(field)) {
-    rows = await c.env.DB.prepare(
-      `SELECT je.value AS v, COUNT(DISTINCT i.id) AS n FROM items i, json_each(i.${field}) je
-       GROUP BY je.value ORDER BY n DESC, v COLLATE NOCASE`
-    ).all()
-  } else {
-    rows = await c.env.DB.prepare(
-      `SELECT channel AS v, COUNT(*) AS n FROM items WHERE channel <> '' GROUP BY channel ORDER BY n DESC, v COLLATE NOCASE`
-    ).all()
-  }
+  const field = c.req.query('field')
+  const def = VALUE_FIELDS.find((f) => f.key === field)
+  if (!def) return c.json({ error: 'field 不合法' }, 400)
+  const rows = await valueCounts(c.env.DB, def)
   return c.json(rows.results.map((r) => [r.v, r.n]))
 })
 
-/** 字段值改名/合并（to 为空串表示删除该值）；channel 为单值字段单独处理 */
+/** 字段值改名/合并（to 为空串表示删除该值）；单值字段（channel）单独处理 */
 fieldsRoutes.post('/rename', async (c) => {
-  const field = c.req.query('field') as FieldName | undefined
-  if (!field || !FIELDS.includes(field)) return c.json({ error: 'field 不合法' }, 400)
+  const field = c.req.query('field')
+  const def = VALUE_FIELDS.find((f) => f.key === field)
+  if (!def) return c.json({ error: 'field 不合法' }, 400)
 
   const data = await readBody(c, fieldRenameSchema)
   if (data instanceof Response) return data
   const fromList = (Array.isArray(data.from) ? data.from : [data.from]).filter((v) => v !== data.to)
   if (!fromList.length) return c.json({ error: '没有要改名的值' }, 400)
 
-  if (field === 'channel') {
+  const key = def.key
+  if (!def.array) {
     const res = await c.env.DB.prepare(
-      'UPDATE items SET channel = ?, updated_at = ? WHERE channel IN (SELECT value FROM json_each(?))'
+      `UPDATE items SET ${key} = ?, updated_at = ? WHERE ${key} IN (SELECT value FROM json_each(?))`
     )
       .bind(data.to, nowISO(), JSON.stringify(fromList))
       .run()
@@ -95,8 +72,8 @@ fieldsRoutes.post('/rename', async (c) => {
   const now = nowISO()
   const ph = fromList.map(() => '?').join(',')
   const rows = await c.env.DB.prepare(
-    `SELECT id, ${field} AS vals FROM items i
-     WHERE EXISTS (SELECT 1 FROM json_each(i.${field}) je WHERE je.value IN (${ph}))`
+    `SELECT id, ${key} AS vals FROM items i
+     WHERE EXISTS (SELECT 1 FROM json_each(i.${key}) je WHERE je.value IN (${ph}))`
   )
     .bind(...fromList)
     .all()
@@ -115,7 +92,7 @@ fieldsRoutes.post('/rename', async (c) => {
     }
     if (next.join('\u0000') !== current.join('\u0000')) {
       stmts.push(
-        c.env.DB.prepare(`UPDATE items SET ${field} = ?, updated_at = ? WHERE id = ?`).bind(
+        c.env.DB.prepare(`UPDATE items SET ${key} = ?, updated_at = ? WHERE id = ?`).bind(
           JSON.stringify(next),
           now,
           row.id

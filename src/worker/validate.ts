@@ -1,5 +1,6 @@
 import { z } from 'zod'
 import { STATUSES, FINISH_STATUSES } from '../shared/types'
+import { AUTOFILL_FIELDS } from '../shared/fields'
 
 const strArr = z
   .array(z.string().trim().min(1).max(60))
@@ -114,7 +115,10 @@ export const autofillApplySchema = z.object({
   kind: autofillKindSchema.optional(),
   external_id: z.string().trim().min(1).max(40).regex(/^\d+$/, '外部 ID 必须是数字'),
   season: z.number().int().min(1).max(200).optional(),
-  fields: z.array(z.string().trim().min(1).max(40)).min(1, '至少选择一个要补全的字段').max(10),
+  fields: z
+    .array(z.string().trim().min(1).max(40))
+    .min(1, '至少选择一个要补全的字段')
+    .max(AUTOFILL_FIELDS.length),
   /** true 时允许覆盖已有值（默认只填空位） */
   overwrite: z.boolean().optional(),
 })

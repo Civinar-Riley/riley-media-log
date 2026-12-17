@@ -167,23 +167,6 @@ export interface AutofillLog {
   undone_at: string | null
 }
 
-export const AUTOFILL_FIELD_LABELS: Record<string, string> = {
-  title: '标题',
-  season: '季号',
-  cover_url: '封面',
-  year: '年份',
-  regions: '地区',
-  tags: '类型标签',
-  directors: '导演',
-  actors: '主演',
-  authors: '作者',
-  episode_count: '总集数',
-  category: '类别',
-  external_rating: '外部评分',
-  tmdb_id: 'TMDB ID',
-  bgm_id: 'Bangumi ID',
-}
-
 export interface Viewing {
   id: number
   item_id: number
