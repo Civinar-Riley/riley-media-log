@@ -1,0 +1,86 @@
+import { test } from 'node:test'
+import assert from 'node:assert/strict'
+import { parseFilters } from '../src/shared/filters.ts'
+import { seasonFromTitle, stripSeasonMarker } from '../src/shared/season.ts'
+import { categoryCapabilities, findCategoryCapabilities } from '../src/shared/categories.ts'
+import { bgmSubjectType } from '../src/worker/autofill/bangumi.ts'
+
+test('季号解析：中文数字 / 阿拉伯数字 / Season / 不误伤型号', () => {
+  assert.equal(seasonFromTitle('某剧 第2季'), 2)
+  assert.equal(seasonFromTitle('某剧 第（01）季'), 1)
+  assert.equal(seasonFromTitle('某剧 第十二季'), 12)
+  assert.equal(seasonFromTitle('某剧 第二十三季'), 23)
+  assert.equal(seasonFromTitle('Show Season 3'), 3)
+  assert.equal(seasonFromTitle('Galaxy S23'), null)
+  assert.equal(seasonFromTitle('某剧 第0季'), null)
+  assert.equal(stripSeasonMarker('某剧 第2季'), '某剧')
+  assert.equal(stripSeasonMarker('某剧（第2季）'), '某剧')
+  assert.equal(stripSeasonMarker('某剧'), '某剧')
+})
+
+test('筛选参数解析：CSV、含逗号 JSON、白名单、默认排序与日期校验', () => {
+  const filters = parseFilters(
+    new URLSearchParams(
+      'q= 三体 &category=drama,scifi&status=done,bad&tags=["科幻,硬核","小说"]&tag_mode=all&sort=year&order=asc&watched_from=2024-01-02&watched_to=2024/01/03&rating_min=3.8'
+    )
+  )
+  assert.equal(filters.q, '三体')
+  assert.deepEqual(filters.category, ['drama', 'scifi'])
+  assert.deepEqual(filters.status, ['done'])
+  assert.deepEqual(filters.tags, ['科幻,硬核', '小说'])
+  assert.equal(filters.tag_mode, 'all')
+  assert.equal(filters.sort, 'year')
+  assert.equal(filters.order, 'asc')
+  assert.equal(filters.watched_from, '2024-01-02')
+  assert.equal(filters.watched_to, undefined)
+  assert.equal(filters.rating_min, 3)
+
+  const fallback = parseFilters(new URLSearchParams('sort=nope&order=sideways'))
+  assert.equal(fallback.sort, 'created_at')
+  assert.equal(fallback.order, 'desc')
+})
+
+test('类别能力：默认六类兜底、自定义覆盖、未知类别回退', () => {
+  const movie = categoryCapabilities('movie')
+  assert.equal(movie.source, 'tmdb')
+  assert.equal(movie.tmdbKind, 'movie')
+  assert.equal(movie.progressUnit, '集')
+
+  const novel = categoryCapabilities('novel')
+  assert.equal(novel.source, 'bangumi')
+  assert.equal(novel.bgmType, 'book')
+  assert.equal(novel.progressUnit, '章')
+
+  const custom = categoryCapabilities('theatre', {
+    id: 'theatre',
+    label: '话剧',
+    autofillSource: 'bangumi',
+    bgmType: 'real',
+    progressUnit: '幕',
+  })
+  assert.equal(custom.source, 'bangumi')
+  assert.equal(custom.bgmType, 'real')
+  assert.equal(custom.progressUnit, '幕')
+
+  const unknown = categoryCapabilities('podcast')
+  assert.equal(unknown.source, 'tmdb')
+  assert.equal(unknown.tmdbKind, 'tv')
+  assert.equal(unknown.progressUnit, '集')
+
+  const list = findCategoryCapabilities(
+    [{ id: 'series', label: '剧集', autofillSource: 'bangumi', bgmType: 'anime' }],
+    'series'
+  )
+  assert.equal(list.source, 'bangumi')
+  assert.equal(list.tmdbKind, 'tv')
+
+  const unrestricted = categoryCapabilities('anime', { id: 'anime', label: '动漫', bgmType: 'none' })
+  assert.equal(unrestricted.bgmType, undefined)
+})
+
+test('Bangumi 类型映射：书籍 / 动画 / 三次元 / 不限', () => {
+  assert.equal(bgmSubjectType('book'), 1)
+  assert.equal(bgmSubjectType('anime'), 2)
+  assert.equal(bgmSubjectType('real'), 6)
+  assert.equal(bgmSubjectType(undefined), undefined)
+})

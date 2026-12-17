@@ -9,6 +9,7 @@
     "deploy": "npm run build && wrangler deploy",
     "deploy:demo": "node scripts/demo.mjs deploy",
     "check": "tsc -p tsconfig.app.json --noEmit && tsc -p tsconfig.worker.json --noEmit",
+    "test": "node --import ./tests/register.mjs --test tests/shared.test.mjs tests/worker.test.mjs",
     "cf-typegen": "wrangler types",
     "db:migrate:local": "wrangler d1 migrations apply riley-media-log --local",
     "db:migrate:remote": "wrangler d1 migrations apply riley-media-log --remote",

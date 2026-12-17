@@ -80,19 +80,11 @@ async function findDup(title: string, category: string, season: number | null): 
   return api.findDuplicate(title, category, season)
 }
 
-/** 进度单位：综艺按期、小说按章、漫画按话，其余按集 */
-function progressUnit(category: string): string {
-  if (category === 'variety') return '期'
-  if (category === 'novel') return '章'
-  if (category === 'manga') return '话'
-  return '集'
-}
-
 /** 老数据兼容：标准格式或纯数字取出数字，其他原文保留（保存时原样带回） */
 function parseProgress(raw: string): { num: string; legacy: string } {
   const s = raw.trim()
   if (!s) return { num: '', legacy: '' }
-  const m = s.match(/^看到第\s*(\d+)\s*[集期话章]$/)
+  const m = s.match(/^看到第\s*(\d+)\s*\S{1,4}$/)
   if (m) return { num: m[1], legacy: '' }
   if (/^\d+$/.test(s)) return { num: s, legacy: '' }
   return { num: '', legacy: s }
@@ -169,7 +161,7 @@ function ItemForm({ itemId }: { itemId?: number }) {
   const facets = useQuery({ queryKey: ['facets'], queryFn: api.facets, staleTime: 5 * 60_000 })
   const {
     all: allCats, visible: visibleCats, ready: catsReady, error: catsError, reload: reloadCats,
-    finishOf, authorOf, directorOf, actorOf,
+    finishOf, authorOf, directorOf, actorOf, capsOf,
   } = useCategories()
 
   const [form, setForm] = useState<FormState>(EMPTY)
@@ -304,7 +296,7 @@ function ItemForm({ itemId }: { itemId?: number }) {
         finish_status: form.finish_status,
         cover_url: form.cover_url.trim(),
         progress: form.progressNum
-          ? `看到第 ${form.progressNum} ${progressUnit(form.category)}`
+          ? `看到第 ${form.progressNum} ${capsOf(form.category).progressUnit}`
           : form.progressLegacy,
         notes: form.notes.trim(),
         review: form.review.trim(),
@@ -594,10 +586,10 @@ function ItemForm({ itemId }: { itemId?: number }) {
                 }}
                 placeholder="8"
               />
-              <span className="shrink-0 text-sm text-soft">{progressUnit(form.category)}</span>
+              <span className="shrink-0 text-sm text-soft">{capsOf(form.category).progressUnit}</span>
               {form.episode_count && (
                 <span className="ml-auto shrink-0 text-xs text-faint">
-                  共 {form.episode_count} {progressUnit(form.category)}
+                  共 {form.episode_count} {capsOf(form.category).progressUnit}
                 </span>
               )}
             </div>

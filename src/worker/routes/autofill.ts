@@ -13,12 +13,12 @@ import {
   searchCandidates,
   sourceConfigured,
   undoAutofill,
-  defaultSource,
   itemSeason,
-  tmdbKindForCategory,
   AUTOFILL_FIELDS,
 } from '../autofill/service'
 import type { AutofillKind } from '../../shared/types'
+import { findCategoryCapabilities } from '../../shared/categories'
+import { readCategories } from './settings'
 
 export const autofillRoutes = new Hono<{ Bindings: Env }>()
 
@@ -38,7 +38,9 @@ autofillRoutes.post('/preview', async (c) => {
   if (!item) return c.json({ error: '条目不存在' }, 404)
 
   const category = item.category as string
-  const source = data.source ?? defaultSource(category)
+  const categories = await readCategories(c.env.DB)
+  const caps = findCategoryCapabilities(categories, category)
+  const source = data.source ?? caps.source
   if (!sourceConfigured(c.env, source)) {
     return c.json(
       { error: source === 'tmdb' ? '未配置 TMDB_API_KEY' : 'Bangumi 未就绪', source },
@@ -58,7 +60,7 @@ autofillRoutes.post('/preview', async (c) => {
     let candidates
     let fallback = false
     if (source === 'tmdb') {
-      kind = data.kind ?? tmdbKindForCategory(category)
+      kind = data.kind ?? caps.tmdbKind
       candidates = await search(kind)
       // 当前检索类型没有结果时自动改搜另一类型（常见于误把剧集建成电影）
       if (!candidates.length) {

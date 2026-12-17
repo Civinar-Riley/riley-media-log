@@ -3,6 +3,11 @@
 export const CATEGORIES = ['movie', 'series', 'anime', 'variety', 'novel', 'manga'] as const
 export type Category = (typeof CATEGORIES)[number]
 
+/** 自动补全数据源 / TMDB 检索类型（类别能力与补全接口共用） */
+export type AutofillSource = 'tmdb' | 'bangumi'
+export type AutofillKind = 'movie' | 'tv'
+export type BgmType = 'book' | 'anime' | 'real'
+
 export const CATEGORY_LABELS: Record<Category, string> = {
   movie: '电影',
   series: '剧集',
@@ -28,15 +33,23 @@ export interface CategoryDef {
   director?: boolean
   /** 该类别是否显示「主演」字段 */
   actor?: boolean
+  /** 自动补全默认数据源；未配置时按默认类别或回退规则推导 */
+  autofillSource?: AutofillSource
+  /** TMDB 默认检索类型（source 为 tmdb 时使用） */
+  tmdbKind?: AutofillKind
+  /** Bangumi 条目类型（source 为 bangumi 时使用；none 表示不限） */
+  bgmType?: BgmType | 'none'
+  /** 进度单位，如 集 / 期 / 章 / 话 */
+  progressUnit?: string
 }
 
 export const DEFAULT_CATEGORIES: CategoryDef[] = [
-  { id: 'movie', label: '电影', director: true, actor: true },
-  { id: 'series', label: '剧集', director: true, actor: true },
-  { id: 'anime', label: '动漫', director: true, actor: true },
-  { id: 'variety', label: '综艺', director: true, actor: true },
-  { id: 'novel', label: '小说', finish: true, author: true },
-  { id: 'manga', label: '漫画', finish: true, author: true },
+  { id: 'movie', label: '电影', director: true, actor: true, autofillSource: 'tmdb', tmdbKind: 'movie', progressUnit: '集' },
+  { id: 'series', label: '剧集', director: true, actor: true, autofillSource: 'tmdb', tmdbKind: 'tv', progressUnit: '集' },
+  { id: 'anime', label: '动漫', director: true, actor: true, autofillSource: 'bangumi', bgmType: 'anime', progressUnit: '集' },
+  { id: 'variety', label: '综艺', director: true, actor: true, autofillSource: 'tmdb', tmdbKind: 'tv', progressUnit: '期' },
+  { id: 'novel', label: '小说', finish: true, author: true, autofillSource: 'bangumi', bgmType: 'book', progressUnit: '章' },
+  { id: 'manga', label: '漫画', finish: true, author: true, autofillSource: 'bangumi', bgmType: 'book', progressUnit: '话' },
 ]
 
 export const STATUSES = ['want', 'watching', 'done', 'dropped'] as const
@@ -111,10 +124,6 @@ export interface Item {
 }
 
 /** 自动补全 */
-export type AutofillSource = 'tmdb' | 'bangumi'
-/** TMDB 检索类型：电影库或剧集库 */
-export type AutofillKind = 'movie' | 'tv'
-
 export interface AutofillCandidate {
   externalId: string
   title: string

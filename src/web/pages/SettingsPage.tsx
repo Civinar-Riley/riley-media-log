@@ -7,7 +7,8 @@ import { api } from '../api'
 import { useAuth } from '../auth'
 import { useCategories } from '../cat'
 import { THEMES, useTheme } from '../theme'
-import type { CategoryDef } from '../../shared/types'
+import type { AutofillKind, AutofillSource, BgmType, CategoryDef } from '../../shared/types'
+import { categoryCapabilities } from '../../shared/categories'
 import { PageHeader } from '../components/ui'
 import { invalidateLibrary } from '../cache'
 
@@ -66,7 +67,11 @@ function CategoryManager() {
   }
 
   const dirty = draft !== null
-  const invalid = cats.some((c) => !c.label.trim())
+  const invalid = cats.some(
+    (c) =>
+      !c.label.trim() ||
+      (c.progressUnit !== undefined && (!c.progressUnit.trim() || c.progressUnit.trim().length > 4))
+  )
 
   if (loadError) {
     return (
@@ -93,10 +98,13 @@ function CategoryManager() {
       <h2 className="serif mb-1 font-medium text-ink">类别管理</h2>
       <p className="mb-4 text-xs text-faint">
         页签、记录表单、统计都跟着这份定义走。改名不影响已有条目；有条目的类别只能隐藏、不能删除。
+        自动补全的数据源、检索类型和进度单位也按类别配置。
       </p>
 
       <ul className="mb-3 space-y-1.5">
-        {cats.map((c, i) => (
+        {cats.map((c, i) => {
+          const caps = categoryCapabilities(c.id, c)
+          return (
           <li key={c.id} className="flex flex-wrap items-center gap-2 rounded-md border border-line px-2.5 py-1.5">
             <div className="flex flex-col">
               <button className="cursor-pointer text-faint hover:text-brand disabled:opacity-30" disabled={i === 0} onClick={() => move(i, -1)} aria-label="上移">
@@ -175,8 +183,60 @@ function CategoryManager() {
             >
               <X className="h-3.5 w-3.5" />
             </button>
+            <div className="flex w-full flex-wrap items-center gap-2 border-t border-line/60 pt-1.5 text-xs">
+              <label className="flex items-center gap-1">
+                <span className="text-faint">补全源</span>
+                <select
+                  className="input h-7 w-24 text-xs"
+                  value={caps.source}
+                  onChange={(e) => patchAt(i, { autofillSource: e.target.value as AutofillSource })}
+                >
+                  <option value="tmdb">TMDB</option>
+                  <option value="bangumi">Bangumi</option>
+                </select>
+              </label>
+              {caps.source === 'tmdb' ? (
+                <label className="flex items-center gap-1">
+                  <span className="text-faint">检索类型</span>
+                  <select
+                    className="input h-7 w-24 text-xs"
+                    value={caps.tmdbKind}
+                    onChange={(e) => patchAt(i, { tmdbKind: e.target.value as AutofillKind })}
+                  >
+                    <option value="movie">电影</option>
+                    <option value="tv">剧集</option>
+                  </select>
+                </label>
+              ) : (
+                <label className="flex items-center gap-1">
+                  <span className="text-faint">Bangumi 类型</span>
+                  <select
+                    className="input h-7 w-24 text-xs"
+                    value={c.bgmType ?? caps.bgmType ?? 'none'}
+                    onChange={(e) =>
+                      patchAt(i, { bgmType: e.target.value as BgmType | 'none' })
+                    }
+                  >
+                    <option value="none">不限</option>
+                    <option value="book">书籍</option>
+                    <option value="anime">动画</option>
+                    <option value="real">三次元</option>
+                  </select>
+                </label>
+              )}
+              <label className="flex items-center gap-1">
+                <span className="text-faint">进度单位</span>
+                <input
+                  className="input h-7 w-14 text-xs"
+                  value={c.progressUnit ?? caps.progressUnit}
+                  maxLength={4}
+                  onChange={(e) => patchAt(i, { progressUnit: e.target.value })}
+                />
+              </label>
+            </div>
           </li>
-        ))}
+          )
+        })}
       </ul>
 
       <div className="flex flex-wrap items-center gap-2">
@@ -195,7 +255,7 @@ function CategoryManager() {
         {dirty && (
           <>
             <span className="ml-auto text-xs text-faint">有未保存的修改</span>
-            {invalid && <span className="text-xs text-danger">类别名不能为空</span>}
+            {invalid && <span className="text-xs text-danger">类别名或进度单位不合法</span>}
             <button className="btn h-8" onClick={() => { setDraft(null); setError('') }}>
               放弃
             </button>
