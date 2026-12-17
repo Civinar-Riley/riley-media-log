@@ -81,6 +81,13 @@ export const listOrderSchema = z.object({
   item_ids: z.array(z.number().int().positive()).max(1000),
 })
 
+export const addSeasonsSchema = z.object({
+  seasons: z
+    .array(z.number().int().min(1).max(200))
+    .min(1, '至少选择一季')
+    .max(50, '一次最多添加 50 季'),
+})
+
 export const fieldRenameSchema = z.object({
   from: z.union([
     z.string().trim().min(1).max(60),

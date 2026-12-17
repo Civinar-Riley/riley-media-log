@@ -12,6 +12,7 @@ import type {
 import { seasonFromTitle } from '../../shared/season'
 import { useCategories } from '../cat'
 import { CoverImage, Modal } from './ui'
+import { SeasonPicker } from './SeasonPicker'
 
 type Step = 'search' | 'fields' | 'done' | 'undone'
 
@@ -423,6 +424,14 @@ export function AutofillDialog({
             <p className="mt-1 text-xs text-faint">
               跳过：{skipped.map((k) => AUTOFILL_FIELD_LABELS[k] ?? k).join('、')}
             </p>
+          )}
+          {source === 'tmdb' && picked?.kind === 'tv' && (
+            <SeasonPicker
+              itemId={item.id}
+              hideIfNoMissing
+              onAdded={onApplied}
+              className="mt-4 rounded-md border border-line p-3"
+            />
           )}
           <div className="mt-5 flex justify-center gap-2">
             {logId !== null && (

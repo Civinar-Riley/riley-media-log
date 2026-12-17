@@ -167,6 +167,33 @@ export interface AutofillLog {
   undone_at: string | null
 }
 
+/** 剧集其他季：可添加的季列表与库内收录情况 */
+export interface SeriesSeasonOption {
+  seasonNumber: number
+  name: string
+  /** 按当前条目命名风格生成的标题，如「某某 第2季」 */
+  suggestedTitle: string
+  year: number | null
+  airDate: string | null
+  episodeCount: number | null
+  coverUrl: string | null
+  /** 已开播（开播日期不晚于今天） */
+  released: boolean
+  existingItemId: number | null
+  existingTitle: string | null
+}
+
+export interface SeriesSeasonsPlan {
+  seriesTitle: string
+  currentSeason: number | null
+  seasons: SeriesSeasonOption[]
+}
+
+export interface AddSeasonsResult {
+  created: Item[]
+  skipped: { seasonNumber: number; reason: string }[]
+}
+
 export interface Viewing {
   id: number
   item_id: number

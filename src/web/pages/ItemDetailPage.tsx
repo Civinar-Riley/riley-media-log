@@ -3,9 +3,11 @@ import { Link, useNavigate, useParams } from 'react-router-dom'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { CalendarPlus, Pencil, Plus, RefreshCw, Sparkles, Trash2 } from 'lucide-react'
 import { api } from '../api'
+import { useCategories } from '../cat'
 import { encodeFilterList } from '../../shared/filters'
 import { CategoryBadge, CoverImage, FinishBadge, Loading, Modal, PageHeader, RatingStars, StatusBadge } from '../components/ui'
 import { AutofillDialog } from '../components/AutofillDialog'
+import { SeasonPicker } from '../components/SeasonPicker'
 import { BackLink } from '../components/ui'
 import { invalidateLibrary } from '../cache'
 import { fmtDateTime, todayLocal } from '../date'
@@ -42,12 +44,14 @@ export default function ItemDetailPage() {
 
   const itemQ = useQuery({ queryKey: ['item', itemId], queryFn: () => api.getItem(itemId) })
   const listsQ = useQuery({ queryKey: ['lists'], queryFn: api.lists })
+  const cats = useCategories()
 
   const [viewDate, setViewDate] = useState(todayLocal())
   const [viewComment, setViewComment] = useState('')
   const [pickerOpen, setPickerOpen] = useState(false)
   const [confirmDelete, setConfirmDelete] = useState(false)
   const [autofillOpen, setAutofillOpen] = useState(false)
+  const [seasonsOpen, setSeasonsOpen] = useState(false)
 
   const [actionError, setActionError] = useState('')
 
@@ -94,6 +98,7 @@ export default function ItemDetailPage() {
   if (!item) return <p className="py-16 text-center text-faint">条目不存在，可能已被删除。</p>
 
   const inLists = new Set(item.lists.map((l) => l.id))
+  const supportsSeasons = Boolean(item.tmdb_id) && cats.capsOf(item.category).tmdbKind === 'tv'
 
   return (
     <div>
@@ -121,6 +126,12 @@ export default function ItemDetailPage() {
               <Sparkles className="h-4 w-4" />
               自动补全
             </button>
+            {supportsSeasons && (
+              <button className="btn" onClick={() => setSeasonsOpen(true)}>
+                <Plus className="h-4 w-4" />
+                其他季
+              </button>
+            )}
             <button className="btn" onClick={() => setPickerOpen(true)}>
               <Plus className="h-4 w-4" />
               加入清单
@@ -294,6 +305,11 @@ export default function ItemDetailPage() {
         onClose={() => setAutofillOpen(false)}
         onApplied={invalidate}
       />
+
+      {/* 添加其他季 */}
+      <Modal open={seasonsOpen} title="添加其他季" onClose={() => setSeasonsOpen(false)} wide>
+        <SeasonPicker itemId={itemId} onAdded={invalidate} />
+      </Modal>
 
       {/* 清单选择弹窗 */}
       <Modal open={pickerOpen} title="加入 / 移出清单" onClose={() => setPickerOpen(false)}>
