@@ -3,6 +3,7 @@ import assert from 'node:assert/strict'
 import { applyMigration, createDb, insertItem, saveCategories } from './helpers.mjs'
 import { applyAutofill, undoAutofill, searchCandidates } from '../src/worker/autofill/service.ts'
 import { fieldsRoutes } from '../src/worker/routes/fields.ts'
+import { itemsRoutes } from '../src/worker/routes/items.ts'
 import { statsRoutes } from '../src/worker/routes/stats.ts'
 import { buildWhere } from '../src/worker/filters.ts'
 
@@ -261,6 +262,126 @@ test('多值字段倒排索引：旧数据回填、更新同步与删除清理',
   await db.prepare('DELETE FROM items WHERE id = ?').bind(itemId).run()
   rows = await select()
   assert.equal(rows.results.length, 0)
+})
+
+test('剧集其他季：列出 TMDB 各季、按 TMDB/标题判重并批量创建缺失季', async () => {
+  const db = createDb()
+  const sourceId = insertItem(db, {
+    title: '某剧 第2季',
+    category: 'series',
+    season: 2,
+    year: 2023,
+    tags: JSON.stringify(['剧情']),
+    regions: JSON.stringify(['中国大陆']),
+    directors: JSON.stringify(['导演甲']),
+    actors: JSON.stringify(['演员甲']),
+    tmdb_id: '123',
+    external_rating: 8.2,
+  })
+  const existingSeason1 = insertItem(db, {
+    title: '某剧 第1季',
+    category: 'series',
+    season: 1,
+  })
+  const env = { DB: db, TMDB_API_KEY: 'test' }
+  const TV_SERIES = {
+    id: 123,
+    name: '某剧',
+    first_air_date: '2022-01-01',
+    overview: '简介',
+    vote_average: 8.2,
+    poster_path: '/series.jpg',
+    origin_country: ['CN'],
+    genres: [{ id: 18, name: '剧情' }],
+    created_by: [{ name: '导演甲' }],
+    aggregate_credits: { cast: [{ name: '演员甲' }] },
+    number_of_episodes: 30,
+    number_of_seasons: 4,
+    seasons: [
+      { season_number: 0, name: '特别篇', episode_count: 2, air_date: '2022-06-01', poster_path: '/s0.jpg' },
+      { season_number: 1, name: '第 1 季', episode_count: 10, air_date: '2022-01-01', poster_path: '/s1.jpg' },
+      { season_number: 2, name: '第 2 季', episode_count: 10, air_date: '2023-01-01', poster_path: '/s2.jpg' },
+      { season_number: 3, name: '第 3 季', episode_count: 10, air_date: '2099-01-01', poster_path: null },
+      { season_number: 4, name: '第 4 季', episode_count: 0, air_date: '2024-05-01', poster_path: null },
+    ],
+  }
+  const restore = stubFetch(async (input) => {
+    const url = new URL(String(input))
+    if (url.pathname === '/3/tv/123') return jsonResponse(TV_SERIES)
+    throw new Error(`意外的请求：${url}`)
+  })
+  try {
+    const planRes = await itemsRoutes.request(`http://localhost/${sourceId}/seasons`, undefined, env)
+    assert.equal(planRes.status, 200)
+    const plan = await planRes.json()
+    assert.equal(plan.seriesTitle, '某剧')
+    assert.equal(plan.currentSeason, 2)
+    assert.deepEqual(
+      plan.seasons.map((s) => s.seasonNumber),
+      [1, 2, 3, 4]
+    )
+    const [s1, s2, s3, s4] = plan.seasons
+    assert.equal(s1.existingItemId, existingSeason1)
+    assert.equal(s1.existingTitle, '某剧 第1季')
+    assert.equal(s1.suggestedTitle, '某剧 第1季')
+    assert.match(s1.coverUrl, /\/s1\.jpg$/)
+    assert.equal(s2.existingItemId, sourceId)
+    assert.equal(s3.existingItemId, null)
+    assert.equal(s3.released, false)
+    assert.equal(s3.suggestedTitle, '某剧 第3季')
+    assert.equal(s4.released, true)
+    assert.equal(s4.episodeCount, null)
+
+    const addRes = await itemsRoutes.request(
+      `http://localhost/${sourceId}/seasons`,
+      {
+        method: 'POST',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify({ seasons: [1, 3, 4, 4, 9] }),
+      },
+      env
+    )
+    assert.equal(addRes.status, 200)
+    const added = await addRes.json()
+    assert.deepEqual(
+      added.created.map((i) => i.title).sort(),
+      ['某剧 第3季', '某剧 第4季'].sort()
+    )
+    assert.ok(added.skipped.some((x) => x.seasonNumber === 1 && x.reason.includes('已存在')))
+    assert.ok(added.skipped.some((x) => x.seasonNumber === 9 && x.reason.includes('没有该季')))
+
+    const season3 = added.created.find((i) => i.season === 3)
+    assert.equal(season3.category, 'series')
+    assert.equal(season3.status, 'want')
+    assert.equal(season3.tmdb_id, '123')
+    assert.equal(season3.year, 2099)
+    assert.equal(season3.episode_count, 10)
+    assert.equal(season3.external_rating, 8.2)
+    assert.deepEqual(season3.tags, ['剧情'])
+    assert.deepEqual(season3.regions, ['中国大陆'])
+    assert.deepEqual(season3.directors, ['导演甲'])
+    assert.match(season3.cover_url, /\/series\.jpg$/)
+
+    const rows = await db.prepare('SELECT action, detail FROM activity_log WHERE item_id = ?').bind(season3.id).all()
+    assert.deepEqual(
+      rows.results.map((r) => ({ action: r.action, detail: r.detail })),
+      [{ action: 'created', detail: '添加《某剧 第3季》' }]
+    )
+  } finally {
+    restore()
+  }
+})
+
+test('剧集其他季：未关联 TMDB 的条目给出明确提示', async () => {
+  const db = createDb()
+  const id = insertItem(db, { title: '某剧 第1季', category: 'series', season: 1 })
+  const res = await itemsRoutes.request(`http://localhost/${id}/seasons`, undefined, {
+    DB: db,
+    TMDB_API_KEY: 'test',
+  })
+  assert.equal(res.status, 400)
+  const body = await res.json()
+  assert.match(body.error, /尚未关联 TMDB/)
 })
 
 test('字段改名接口：多值字段合并去重、单值字段改名', async () => {

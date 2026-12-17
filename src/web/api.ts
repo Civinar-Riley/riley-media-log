@@ -1,6 +1,7 @@
 import { encodeFilterList } from '../shared/filters'
 import type {
   Activity,
+  AddSeasonsResult,
   AutofillApplyResult,
   AutofillCandidate,
   AutofillFieldOptions,
@@ -13,6 +14,7 @@ import type {
   ItemFilters,
   ItemList,
   PagedItems,
+  SeriesSeasonsPlan,
   Stats,
   Viewing,
 } from '../shared/types'
@@ -102,6 +104,12 @@ export const api = {
   updateItem: (id: number, body: Partial<Item>) =>
     req<Item>(`/api/items/${id}`, { method: 'PUT', body: JSON.stringify(body) }),
   deleteItem: (id: number) => req<{ ok: boolean }>(`/api/items/${id}`, { method: 'DELETE' }),
+  itemSeasons: (itemId: number) => req<SeriesSeasonsPlan>(`/api/items/${itemId}/seasons`),
+  addItemSeasons: (itemId: number, seasons: number[]) =>
+    req<AddSeasonsResult>(`/api/items/${itemId}/seasons`, {
+      method: 'POST',
+      body: JSON.stringify({ seasons }),
+    }),
   random: (f: ItemFilters) => req<Item>(`/api/items/random?${filtersToQuery(f)}`),
   statusCounts: (category: string[]) =>
     req<Record<string, number>>(

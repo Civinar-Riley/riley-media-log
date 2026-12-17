@@ -19,10 +19,21 @@ export interface TmdbCandidate {
   seasonYear?: number | null
 }
 
+export interface TmdbSeasonMeta {
+  seasonNumber: number
+  name: string
+  episodeCount: number | null
+  airDate: string | null
+  year: number | null
+  coverUrl: string | null
+}
+
 export interface TmdbDetails {
   displayTitle: string
   overview: string
   rating: number | null
+  /** 仅在拉取整部剧（kind=tv 且不指定季）时附带：已排除第 0 季特别篇 */
+  seasons?: TmdbSeasonMeta[]
   fields: {
     title?: string
     cover_url?: string
@@ -120,6 +131,7 @@ interface TmdbRaw {
   number_of_seasons?: number
   seasons?: {
     season_number: number
+    name?: string
     episode_count?: number
     air_date?: string | null
     poster_path?: string | null
@@ -373,10 +385,25 @@ export async function tmdbDetails(
     fields.episode_count = raw.number_of_episodes
   }
 
+  const seasons =
+    kind === 'tv' && !seasonNo
+      ? (raw.seasons ?? [])
+          .filter((s) => s.season_number > 0)
+          .map((s) => ({
+            seasonNumber: s.season_number,
+            name: (s.name ?? '').trim(),
+            episodeCount: s.episode_count && s.episode_count > 0 ? s.episode_count : null,
+            airDate: s.air_date ?? null,
+            year: parseInt((s.air_date ?? '').slice(0, 4), 10) || null,
+            coverUrl: s.poster_path ? `${IMG_BASE}${s.poster_path}` : null,
+          }))
+      : undefined
+
   return {
     displayTitle,
     overview: (raw.overview ?? '').slice(0, 200),
     rating: typeof raw.vote_average === 'number' && raw.vote_average > 0 ? raw.vote_average : null,
+    seasons,
     fields,
   }
 }

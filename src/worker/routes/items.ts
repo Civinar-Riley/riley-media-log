@@ -1,5 +1,12 @@
 import { Hono } from 'hono'
-import { itemCreateSchema, itemUpdateSchema, viewingCreateSchema, readBody } from '../validate'
+import {
+  addSeasonsSchema,
+  itemCreateSchema,
+  itemUpdateSchema,
+  viewingCreateSchema,
+  readBody,
+} from '../validate'
+import { addSeriesSeasons, planSeriesSeasons } from '../autofill/seasons'
 import { parseFilters, buildListQuery, buildWhere } from '../filters'
 import { mapItem, nowISO, logActivity, parseArr } from '../db'
 import { toPinyinText, toPinyinInitial } from '../pinyin'
@@ -124,6 +131,26 @@ itemsRoutes.get('/status-counts', async (c) => {
   const counts: Record<string, number> = { want: 0, watching: 0, done: 0, dropped: 0 }
   for (const r of rows.results) counts[r.status] = r.n
   return c.json(counts)
+})
+
+/** 其他季：列出 TMDB 剧集各季与库内收录情况（需已关联 TMDB 剧集 ID） */
+itemsRoutes.get('/:id/seasons', async (c) => {
+  const id = numId(c.req.param('id'))
+  if (id === null) return c.json({ error: 'ID 不合法' }, 400)
+  const result = await planSeriesSeasons(c.env, c.env.DB, id)
+  if ('error' in result) return c.json({ error: result.error }, result.status as 400)
+  return c.json(result)
+})
+
+/** 其他季：批量创建所选季（已存在的季会被跳过） */
+itemsRoutes.post('/:id/seasons', async (c) => {
+  const id = numId(c.req.param('id'))
+  if (id === null) return c.json({ error: 'ID 不合法' }, 400)
+  const data = await readBody(c, addSeasonsSchema)
+  if (data instanceof Response) return data
+  const result = await addSeriesSeasons(c.env, c.env.DB, id, data.seasons)
+  if ('error' in result) return c.json({ error: result.error }, result.status as 400)
+  return c.json(result)
 })
 
 /** 详情：条目 + 观看流水 + 所在清单 + 动态时间线 */
