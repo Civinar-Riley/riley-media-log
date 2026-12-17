@@ -1,6 +1,8 @@
 // Bangumi (bgm.tv) 客户端：动漫 / 漫画 / 小说（含轻小说网文）的元数据与封面
 // 公开条目接口可匿名访问；配置了 BANGUMI_TOKEN 时带上以获得更高配额
 
+import type { BgmType } from '../../shared/types'
+
 const BGM_BASE = 'https://api.bgm.tv'
 const UA = 'riley-media-log/0.1 (https://github.com/Civinar-Riley/riley-media-log)'
 
@@ -31,11 +33,10 @@ export interface BgmDetails {
 }
 
 /** Bangumi 条目类型：1 书籍（含漫画/小说）2 动画 3 音乐 4 游戏 6 三次元 */
-export function bgmSubjectType(category: string): number | undefined {
-  if (category === 'anime') return 2
-  if (category === 'novel' || category === 'manga') return 1
-  if (category === 'series' || category === 'variety' || category === 'movie') return 6
-  return undefined
+const BGM_SUBJECT_TYPES: Record<BgmType, number> = { book: 1, anime: 2, real: 6 }
+
+export function bgmSubjectType(type?: BgmType): number | undefined {
+  return type ? BGM_SUBJECT_TYPES[type] : undefined
 }
 
 interface BgmRaw {

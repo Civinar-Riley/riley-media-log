@@ -148,6 +148,10 @@ const categoryDefSchema = z.object({
   author: z.boolean().optional(),
   director: z.boolean().optional(),
   actor: z.boolean().optional(),
+  autofillSource: z.enum(['tmdb', 'bangumi']).optional(),
+  tmdbKind: z.enum(['movie', 'tv']).optional(),
+  bgmType: z.enum(['book', 'anime', 'real', 'none']).optional(),
+  progressUnit: z.string().trim().min(1, '进度单位不能为空').max(4, '进度单位最多 4 个字').optional(),
 })
 
 export const categoriesSchema = z

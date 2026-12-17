@@ -15,14 +15,6 @@ import { CoverImage, Modal } from './ui'
 
 type Step = 'search' | 'fields' | 'done' | 'undone'
 
-function defaultSourceFor(category: string): AutofillSource {
-  return category === 'novel' || category === 'manga' || category === 'anime' ? 'bangumi' : 'tmdb'
-}
-
-function defaultKindFor(category: string): AutofillKind {
-  return category === 'movie' ? 'movie' : 'tv'
-}
-
 const SOURCE_LABEL: Record<AutofillSource, string> = { tmdb: 'TMDB', bangumi: 'Bangumi' }
 const KIND_LABEL: Record<AutofillKind, string> = { movie: '电影', tv: '剧集' }
 
@@ -38,9 +30,10 @@ export function AutofillDialog({
   onApplied: () => void
 }) {
   const cats = useCategories()
+  const initialCaps = cats.capsOf(item.category)
   const [step, setStep] = useState<Step>('search')
-  const [source, setSource] = useState<AutofillSource>(defaultSourceFor(item.category))
-  const [kind, setKind] = useState<AutofillKind>(defaultKindFor(item.category))
+  const [source, setSource] = useState<AutofillSource>(initialCaps.source)
+  const [kind, setKind] = useState<AutofillKind>(initialCaps.tmdbKind)
   /** 本次结果是否来自「另一检索类型无结果后的自动改搜」；值为原检索类型 */
   const [fallbackFrom, setFallbackFrom] = useState<AutofillKind | null>(null)
   const [query, setQuery] = useState(item.title)
@@ -68,9 +61,10 @@ export function AutofillDialog({
     if (sessionItemId.current === item.id) return
     sessionItemId.current = item.id
     requestId.current++
+    const caps = cats.capsOf(item.category)
     setStep('search')
-    setSource(defaultSourceFor(item.category))
-    setKind(defaultKindFor(item.category))
+    setSource(caps.source)
+    setKind(caps.tmdbKind)
     setFallbackFrom(null)
     setQuery(item.title)
     setCandidates([])

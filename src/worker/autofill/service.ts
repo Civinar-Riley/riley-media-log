@@ -1,15 +1,13 @@
 // 自动补全服务：外部源字段映射、只填空位、快照日志与撤回
 import { parseArr } from '../db'
-import type { AutofillCandidate, CategoryDef } from '../../shared/types'
-import type { AutofillKind } from '../../shared/types'
+import type { AutofillCandidate, AutofillKind, AutofillSource, CategoryDef } from '../../shared/types'
 import { AUTOFILL_FIELD_LABELS } from '../../shared/types'
+import { categoryCapabilities, findCategoryCapabilities } from '../../shared/categories'
 import { toPinyinText, toPinyinInitial } from '../pinyin'
 import { tmdbSearch, tmdbDetails, tmdbConfigured } from './tmdb'
 import { bgmSearch, bgmDetails, bgmConfigured, bgmSubjectType } from './bangumi'
 import { seasonFromTitle } from '../../shared/season'
 import { normalizeItemPeople, readCategories } from '../routes/settings'
-
-export type AutofillSource = 'tmdb' | 'bangumi'
 
 /** 条目的有效季号：标题里的「第 N 季」最可信（改标题后 season 字段可能没同步），
  *  其次是 season 字段，最后才是调用方传入的查询词 */
@@ -19,18 +17,6 @@ export function itemSeason(item: Record<string, unknown>, titleOverride?: string
   const s = item.season
   if (typeof s === 'number' && s > 0) return s
   return titleOverride ? seasonFromTitle(titleOverride) : null
-}
-
-/** 类别 → 默认数据源：影视走 TMDB，书漫走 Bangumi */
-export function defaultSource(category: string): AutofillSource {
-  return category === 'novel' || category === 'manga' || category === 'anime'
-    ? 'bangumi'
-    : 'tmdb'
-}
-
-/** 类别 → 默认 TMDB 检索类型（电影走电影库，其余影视类走剧集库） */
-export function tmdbKindForCategory(category: string): AutofillKind {
-  return category === 'movie' ? 'movie' : 'tv'
 }
 
 export const AUTOFILL_SOURCE_LABEL: Record<AutofillSource, string> = {
@@ -100,7 +86,9 @@ export async function applyAutofill(
 ): Promise<AppliedResult | { error: string }> {
   const item = await db.prepare('SELECT * FROM items WHERE id = ?').bind(itemId).first()
   if (!item) return { error: '条目不存在' }
-  const kind: AutofillKind = kindOverride ?? tmdbKindForCategory(item.category as string)
+  const categories = await readCategories(db)
+  const caps = findCategoryCapabilities(categories, item.category as string)
+  const kind: AutofillKind = kindOverride ?? caps.tmdbKind
   const season = source === 'tmdb' && kind === 'tv'
     ? itemSeason(item) ?? candidateSeason ?? null
     : null
@@ -170,7 +158,6 @@ export async function applyAutofill(
       (currentCategory === 'movie' || currentCategory === 'series') &&
       currentCategory !== targetCategory
     ) {
-      const categories = await readCategories(db)
       if (categories.some((c) => c.id === targetCategory && !c.hidden)) {
         patch.category = targetCategory
         logFields.category = { before: currentCategory, after: targetCategory }
@@ -304,7 +291,9 @@ export async function autofillFieldOptions(
   const item = await env.DB.prepare('SELECT * FROM items WHERE id = ?').bind(itemId).first()
   if (!item) return { error: '条目不存在' }
 
-  const kind: AutofillKind = kindOverride ?? tmdbKindForCategory(item.category as string)
+  const categories = await readCategories(env.DB)
+  const caps = findCategoryCapabilities(categories, item.category as string)
+  const kind: AutofillKind = kindOverride ?? caps.tmdbKind
   let details
   try {
     details =
@@ -347,10 +336,12 @@ export async function searchCandidates(
   season?: number | null,
   kindOverride?: AutofillKind
 ): Promise<{ source: AutofillSource; kind?: AutofillKind; candidates: AutofillCandidate[] }> {
-  const src: AutofillSource = source ?? defaultSource(category)
+  const categories = await readCategories(env.DB)
+  const caps = findCategoryCapabilities(categories, category)
+  const src: AutofillSource = source ?? caps.source
   if (src === 'tmdb') {
     if (!tmdbConfigured(env)) throw new Error('未配置 TMDB_API_KEY，请在 Cloudflare 后台设置后重试')
-    const kind = kindOverride ?? tmdbKindForCategory(category)
+    const kind = kindOverride ?? caps.tmdbKind
     const found = await tmdbSearch(env, kind, query, year, season)
     return {
       source: src,
@@ -358,7 +349,7 @@ export async function searchCandidates(
       candidates: found.map((c) => ({ ...c, kind })),
     }
   }
-  const type = bgmSubjectType(category)
+  const type = bgmSubjectType(caps.bgmType)
   return { source: src, candidates: await bgmSearch(env, query, type) }
 }
 
@@ -367,7 +358,7 @@ export function sourceConfigured(env: Env, source: AutofillSource): boolean {
 }
 
 export function categorySourceHint(categories: CategoryDef[]): string {
-  const film = categories.filter((c) => ['movie', 'series', 'variety'].includes(c.id)).map((c) => c.label)
-  const book = categories.filter((c) => ['anime', 'novel', 'manga'].includes(c.id)).map((c) => c.label)
-  return `影视类（${film.join('/')}）走 TMDB；${book.join('/')} 走 Bangumi。可在补全时手动切换数据源。`
+  const film = categories.filter((c) => categoryCapabilities(c.id, c).source === 'tmdb').map((c) => c.label)
+  const book = categories.filter((c) => categoryCapabilities(c.id, c).source === 'bangumi').map((c) => c.label)
+  return `已按类别配置默认数据源（${film.join('/')} 走 TMDB；${book.join('/')} 走 Bangumi）。可在补全时手动切换数据源。`
 }

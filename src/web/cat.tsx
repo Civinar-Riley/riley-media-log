@@ -4,6 +4,8 @@ import { useQuery } from '@tanstack/react-query'
 import { api } from './api'
 import { DEFAULT_CATEGORIES } from '../shared/types'
 import type { CategoryDef } from '../shared/types'
+import { categoryCapabilities } from '../shared/categories'
+import type { CategoryCapabilities } from '../shared/categories'
 
 interface CatCtx {
   ready: boolean
@@ -18,6 +20,7 @@ interface CatCtx {
   authorOf: (id: string) => boolean
   directorOf: (id: string) => boolean
   actorOf: (id: string) => boolean
+  capsOf: (id: string) => CategoryCapabilities
 }
 
 const Ctx = createContext<CatCtx | null>(null)
@@ -40,6 +43,7 @@ export function CategoriesProvider({ children }: { children: ReactNode }) {
     authorOf: (id) => Boolean(all.find((c) => c.id === id)?.author),
     directorOf: (id) => Boolean(all.find((c) => c.id === id)?.director),
     actorOf: (id) => Boolean(all.find((c) => c.id === id)?.actor),
+    capsOf: (id) => categoryCapabilities(id, all.find((c) => c.id === id)),
   }
 
   return <Ctx.Provider value={value}>{children}</Ctx.Provider>
