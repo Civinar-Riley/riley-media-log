@@ -3,6 +3,15 @@ import assert from 'node:assert/strict'
 import { parseFilters } from '../src/shared/filters.ts'
 import { seasonFromTitle, stripSeasonMarker } from '../src/shared/season.ts'
 import { categoryCapabilities, findCategoryCapabilities } from '../src/shared/categories.ts'
+import {
+  AUTOFILL_FIELDS,
+  FILTER_ARRAY_FIELDS,
+  ITEM_FIELDS,
+  ITEM_FIELD_LABELS,
+  STATS_FIELDS,
+  VALUE_FIELDS,
+  isArrayField,
+} from '../src/shared/fields.ts'
 import { bgmSubjectType } from '../src/worker/autofill/bangumi.ts'
 
 test('季号解析：中文数字 / 阿拉伯数字 / Season / 不误伤型号', () => {
@@ -76,6 +85,41 @@ test('类别能力：默认六类兜底、自定义覆盖、未知类别回退',
 
   const unrestricted = categoryCapabilities('anime', { id: 'anime', label: '动漫', bgmType: 'none' })
   assert.equal(unrestricted.bgmType, undefined)
+})
+
+test('字段注册表自洽：键唯一、标签齐全、派生清单与功能开关一致', () => {
+  const keys = ITEM_FIELDS.map((f) => f.key)
+  assert.equal(new Set(keys).size, keys.length)
+  for (const f of ITEM_FIELDS) assert.ok(f.label.trim(), `${f.key} 缺少标签`)
+
+  assert.ok(ITEM_FIELD_LABELS.regions === '地区')
+  assert.equal(isArrayField('tags'), true)
+  assert.equal(isArrayField('title'), false)
+  assert.deepEqual(
+    [...FILTER_ARRAY_FIELDS.map((f) => f.key)].sort(),
+    ['actors', 'authors', 'directors', 'regions', 'tags']
+  )
+  for (const f of FILTER_ARRAY_FIELDS) {
+    assert.ok(f.array && f.facetKey && f.statsKey, `${f.key} 缺少筛选派生所需的元数据`)
+  }
+  assert.ok(VALUE_FIELDS.some((f) => f.key === 'channel' && f.facetKey === 'channels'))
+  assert.ok(VALUE_FIELDS.every((f) => f.facetKey))
+  assert.ok(STATS_FIELDS.every((f) => f.statsKey))
+  assert.deepEqual(
+    [...AUTOFILL_FIELDS].sort(),
+    [
+      'actors',
+      'authors',
+      'cover_url',
+      'directors',
+      'episode_count',
+      'external_rating',
+      'regions',
+      'tags',
+      'title',
+      'year',
+    ]
+  )
 })
 
 test('Bangumi 类型映射：书籍 / 动画 / 三次元 / 不限', () => {

@@ -1,7 +1,7 @@
 // 自动补全服务：外部源字段映射、只填空位、快照日志与撤回
 import { parseArr } from '../db'
 import type { AutofillCandidate, AutofillKind, AutofillSource, CategoryDef } from '../../shared/types'
-import { AUTOFILL_FIELD_LABELS } from '../../shared/types'
+import { AUTOFILL_FIELD_LABELS, AUTOFILL_FIELDS, isArrayField } from '../../shared/fields'
 import { categoryCapabilities, findCategoryCapabilities } from '../../shared/categories'
 import { toPinyinText, toPinyinInitial } from '../pinyin'
 import { tmdbSearch, tmdbDetails, tmdbConfigured } from './tmdb'
@@ -24,17 +24,10 @@ export const AUTOFILL_SOURCE_LABEL: Record<AutofillSource, string> = {
   bangumi: 'Bangumi',
 }
 
-/** 自动补全允许触碰的字段（备注/观后感/个人评分永不触碰；外部评分单独列出）
- *  title 在这里表示「官方全名替换随手记的简称」，永远有值 → 只会出现在弹窗的覆盖组 */
-export const AUTOFILL_FIELDS = [
-  'title', 'cover_url', 'year', 'regions', 'tags', 'directors', 'actors', 'authors', 'episode_count',
-  'external_rating',
-] as const
-
 /** 字段为空判断（只填空位的「空」） */
 function isEmptyValue(column: string, value: unknown): boolean {
   if (value === null || value === undefined) return true
-  if (['regions', 'tags', 'authors', 'directors', 'actors'].includes(column)) {
+  if (isArrayField(column)) {
     return parseArr(value as string).length === 0
   }
   if (typeof value === 'string') return value.trim() === ''
@@ -43,14 +36,14 @@ function isEmptyValue(column: string, value: unknown): boolean {
 
 /** 撤回时的空值默认（按列语义） */
 function emptyDefaultFor(column: string): unknown {
-  if (['regions', 'tags', 'authors', 'directors', 'actors'].includes(column)) return '[]'
+  if (isArrayField(column)) return '[]'
   if (['cover_url', 'channel'].includes(column)) return ''
   return null
 }
 
 /** 撤回时的「当前值 vs 补全值」比较：数组列解析 JSON，数字列做数值比较 */
 function fieldValueMatches(field: string, current: unknown, after: unknown): boolean {
-  if (['regions', 'tags', 'authors', 'directors', 'actors'].includes(field)) {
+  if (isArrayField(field)) {
     return JSON.stringify(parseArr(current as string)) === JSON.stringify(parseArr(JSON.stringify(after)))
   }
   if (field === 'bgm_id') return Number(current) === Number(after)
@@ -176,10 +169,9 @@ export async function applyAutofill(
 
   const now = new Date().toISOString()
   // 数组列必须序列化成 JSON 字符串再绑定，否则 D1 报 D1_TYPE_ERROR
-  const ARRAY_COLUMNS = new Set(['regions', 'tags', 'authors', 'directors', 'actors'])
   const sets = Object.keys(patch).map((k) => `${k} = ?`)
   sets.push('updated_at = ?')
-  const vals = Object.entries(patch).map(([k, v]) => (ARRAY_COLUMNS.has(k) ? JSON.stringify(v) : v))
+  const vals = Object.entries(patch).map(([k, v]) => (isArrayField(k) ? JSON.stringify(v) : v))
   vals.push(now)
 
   const appliedNames = Object.keys(patch)

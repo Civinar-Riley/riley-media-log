@@ -1,5 +1,6 @@
 import type { ItemFilters } from '../shared/types'
 import { parseFilters } from '../shared/filters'
+import { FILTER_ARRAY_FIELDS } from '../shared/fields'
 
 export { parseFilters }
 
@@ -100,11 +101,12 @@ export function buildWhere(raw: ItemFilters): Cond {
       sql: `i.finish_status IN (${f.finish_status.map(() => '?').join(',')})`,
       params: f.finish_status,
     })
-  if (f.regions.length) conds.push(jsonFieldCond('regions', f.regions, f.region_mode ?? 'any'))
-  if (f.tags.length) conds.push(jsonFieldCond('tags', f.tags, f.tag_mode ?? 'any'))
-  if (f.authors.length) conds.push(jsonFieldCond('authors', f.authors, f.author_mode ?? 'any'))
-  if (f.directors.length) conds.push(jsonFieldCond('directors', f.directors, f.director_mode ?? 'any'))
-  if (f.actors.length) conds.push(jsonFieldCond('actors', f.actors, f.actor_mode ?? 'any'))
+  for (const def of FILTER_ARRAY_FIELDS) {
+    const values = (raw[def.key as keyof ItemFilters] as string[] | undefined) ?? []
+    if (!values.length) continue
+    const mode = (raw[def.filterMode as keyof ItemFilters] as 'any' | 'all' | undefined) ?? 'any'
+    conds.push(jsonFieldCond(def.key, values, mode))
+  }
 
   if (f.list_id !== undefined) {
     conds.push({

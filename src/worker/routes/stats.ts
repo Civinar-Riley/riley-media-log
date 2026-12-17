@@ -1,11 +1,12 @@
 import { Hono } from 'hono'
 import { todayLocal } from '../db'
+import { STATS_FIELDS } from '../../shared/fields'
 
 export const statsRoutes = new Hono<{ Bindings: Env }>()
 
 statsRoutes.get('/stats', async (c) => {
   const year = todayLocal().slice(0, 4)
-  const [kpi, thisYear, byYear, byCategory, byRegion, byTag, byAuthor, byDirector, byActor, byRating, wantByMonth] =
+  const [kpi, thisYear, byYear, byCategory, fieldResults, byRating, wantByMonth] =
     await Promise.all([
       c.env.DB.prepare(
         `SELECT COUNT(*) AS total,
@@ -25,26 +26,14 @@ statsRoutes.get('/stats', async (c) => {
          GROUP BY y ORDER BY y DESC LIMIT 15`
       ).all(),
       c.env.DB.prepare(`SELECT category AS key, COUNT(*) AS count FROM items GROUP BY category`).all(),
-      c.env.DB.prepare(
-        `SELECT je.value AS v, COUNT(DISTINCT i.id) AS n FROM items i, json_each(i.regions) je
-         GROUP BY je.value ORDER BY n DESC LIMIT 10`
-      ).all(),
-      c.env.DB.prepare(
-        `SELECT je.value AS v, COUNT(DISTINCT i.id) AS n FROM items i, json_each(i.tags) je
-         GROUP BY je.value ORDER BY n DESC LIMIT 10`
-      ).all(),
-      c.env.DB.prepare(
-        `SELECT je.value AS v, COUNT(DISTINCT i.id) AS n FROM items i, json_each(i.authors) je
-         GROUP BY je.value ORDER BY n DESC LIMIT 10`
-      ).all(),
-      c.env.DB.prepare(
-        `SELECT je.value AS v, COUNT(DISTINCT i.id) AS n FROM items i, json_each(i.directors) je
-         GROUP BY je.value ORDER BY n DESC LIMIT 10`
-      ).all(),
-      c.env.DB.prepare(
-        `SELECT je.value AS v, COUNT(DISTINCT i.id) AS n FROM items i, json_each(i.actors) je
-         GROUP BY je.value ORDER BY n DESC LIMIT 10`
-      ).all(),
+      Promise.all(
+        STATS_FIELDS.map((f) =>
+          c.env.DB.prepare(
+            `SELECT je.value AS v, COUNT(DISTINCT i.id) AS n FROM items i, json_each(i.${f.key}) je
+             GROUP BY je.value ORDER BY n DESC LIMIT 10`
+          ).all<{ v: string; n: number }>()
+        )
+      ),
       c.env.DB.prepare(`SELECT rating, COUNT(*) AS n FROM items GROUP BY rating`).all(),
       c.env.DB.prepare(
         `SELECT strftime('%Y-%m', datetime(created_at, '+8 hours')) AS m, COUNT(*) AS n FROM items
@@ -60,6 +49,12 @@ statsRoutes.get('/stats', async (c) => {
   const wantRows = (wantByMonth.results as { m: string; n: number }[]).map((r) => {
     cum += r.n
     return { month: r.m, count: r.n, cumulative: cum }
+  })
+
+  const statsFields: Record<string, [string, number][]> = {}
+  STATS_FIELDS.forEach((f, i) => {
+    if (!f.statsKey) return
+    statsFields[f.statsKey] = fieldResults[i].results.map((r) => [r.v, r.n] as [string, number])
   })
 
   return c.json({
@@ -79,11 +74,7 @@ statsRoutes.get('/stats', async (c) => {
         items: r.items,
       })),
     by_category: byCategory.results,
-    by_region: byRegion.results.map((r) => [r.v, r.n] as [string, number]),
-    by_tag: byTag.results.map((r) => [r.v, r.n] as [string, number]),
-    by_author: byAuthor.results.map((r) => [r.v, r.n] as [string, number]),
-    by_director: byDirector.results.map((r) => [r.v, r.n] as [string, number]),
-    by_actor: byActor.results.map((r) => [r.v, r.n] as [string, number]),
+    ...statsFields,
     by_rating: ratingRows.map((r) => ({ rating: r.rating, count: r.n })),
     unrated,
     want_by_month: wantRows,

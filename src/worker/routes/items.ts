@@ -6,29 +6,7 @@ import { toPinyinText, toPinyinInitial } from '../pinyin'
 import { normalizeItemPeople, readCategories } from './settings'
 import { STATUS_LABELS } from '../../shared/types'
 import type { Status } from '../../shared/types'
-
-const FIELD_LABELS: Record<string, string> = {
-  title: '标题',
-  category: '类别',
-  year: '年份',
-  season: '季号',
-  regions: '地区',
-  tags: '类型标签',
-  authors: '作者',
-  directors: '导演',
-  actors: '主演',
-  progress: '进度',
-  episode_count: '总集数',
-  cover_url: '封面',
-  channel: '观看渠道',
-  finish_status: '完结状态',
-  notes: '备注',
-  review: '观后感',
-  tmdb_id: 'TMDB',
-}
-
-/** 值为数组的列在写入时需序列化 */
-const ARRAY_COLUMNS = new Set(['regions', 'tags', 'authors', 'directors', 'actors'])
+import { ITEM_FIELD_LABELS, isArrayField } from '../../shared/fields'
 
 function pageNum(v: string | undefined): number | undefined {
   if (v === undefined || v === '') return undefined
@@ -200,7 +178,7 @@ itemsRoutes.put('/:id', async (c) => {
     if (key === 'title') {
       sets.push('title = ?', 'pinyin = ?', 'pinyin_initial = ?')
       vals.push(data.title, toPinyinText(data.title!), toPinyinInitial(data.title!))
-    } else if (ARRAY_COLUMNS.has(key)) {
+    } else if (isArrayField(key)) {
       sets.push(`${key} = ?`)
       vals.push(JSON.stringify(data[key]))
     } else {
@@ -243,7 +221,7 @@ itemsRoutes.put('/:id', async (c) => {
       c.env.DB,
       id,
       'updated',
-      `修改了：${others.map((k) => FIELD_LABELS[k] ?? k).join('、')}`
+      `修改了：${others.map((k) => ITEM_FIELD_LABELS[k] ?? k).join('、')}`
     )
   }
 

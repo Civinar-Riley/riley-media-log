@@ -3,6 +3,8 @@ import assert from 'node:assert/strict'
 import { createDb, insertItem, saveCategories } from './helpers.mjs'
 import { applyAutofill, undoAutofill, searchCandidates } from '../src/worker/autofill/service.ts'
 import { fieldsRoutes } from '../src/worker/routes/fields.ts'
+import { statsRoutes } from '../src/worker/routes/stats.ts'
+import { buildWhere } from '../src/worker/filters.ts'
 
 const TV_DETAILS = {
   id: 123,
@@ -191,6 +193,45 @@ test('搜索候选按类别能力选择数据源与类型', async () => {
   } finally {
     restore()
   }
+})
+
+test('字段注册表派生的 facets / stats 输出结构与筛选条件', async () => {
+  const db = createDb()
+  insertItem(db, {
+    title: 'A',
+    category: 'movie',
+    tags: JSON.stringify(['科幻', '经典']),
+    regions: JSON.stringify(['日本']),
+    actors: JSON.stringify(['演员甲']),
+    channel: '影院',
+  })
+  const env = { DB: db }
+
+  const facetsRes = await fieldsRoutes.request('http://localhost/facets', undefined, env)
+  assert.equal(facetsRes.status, 200)
+  const facets = await facetsRes.json()
+  assert.deepEqual([...facets.tags].sort(), [['科幻', 1], ['经典', 1]].sort())
+  assert.deepEqual(facets.regions, [['日本', 1]])
+  assert.deepEqual(facets.channels, [['影院', 1]])
+  assert.ok('authors' in facets && 'directors' in facets && 'actors' in facets)
+
+  const statsRes = await statsRoutes.request('http://localhost/stats', undefined, env)
+  assert.equal(statsRes.status, 200)
+  const stats = await statsRes.json()
+  assert.deepEqual([...stats.by_tag].sort(), [['科幻', 1], ['经典', 1]].sort())
+  assert.deepEqual(stats.by_region, [['日本', 1]])
+  assert.deepEqual(stats.by_actor, [['演员甲', 1]])
+  assert.ok('by_author' in stats && 'by_director' in stats)
+
+  const where = buildWhere({
+    tags: ['科幻'],
+    tag_mode: 'all',
+    regions: ['日本'],
+    region_mode: 'any',
+  })
+  assert.match(where.sql, /json_each\(i\.tags\)/)
+  assert.match(where.sql, /json_each\(i\.regions\)/)
+  assert.equal(where.params.filter((p) => p === '["科幻"]').length, 1)
 })
 
 test('字段改名接口：多值字段合并去重、单值字段改名', async () => {

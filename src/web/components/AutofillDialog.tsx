@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from 'react'
 import { Sparkles, Undo2 } from 'lucide-react'
 import { api } from '../api'
-import { AUTOFILL_FIELD_LABELS } from '../../shared/types'
+import { AUTOFILL_FIELD_LABELS } from '../../shared/fields'
 import type {
   AutofillCandidate,
   AutofillFieldOption,
