@@ -2,8 +2,15 @@ import { useEffect, useRef, useState } from 'react'
 import { Sparkles, Undo2 } from 'lucide-react'
 import { api } from '../api'
 import { AUTOFILL_FIELD_LABELS } from '../../shared/types'
-import type { AutofillCandidate, AutofillFieldOption, AutofillSource, Item } from '../../shared/types'
+import type {
+  AutofillCandidate,
+  AutofillFieldOption,
+  AutofillKind,
+  AutofillSource,
+  Item,
+} from '../../shared/types'
 import { seasonFromTitle } from '../../shared/season'
+import { useCategories } from '../cat'
 import { CoverImage, Modal } from './ui'
 
 type Step = 'search' | 'fields' | 'done' | 'undone'
@@ -12,7 +19,12 @@ function defaultSourceFor(category: string): AutofillSource {
   return category === 'novel' || category === 'manga' || category === 'anime' ? 'bangumi' : 'tmdb'
 }
 
+function defaultKindFor(category: string): AutofillKind {
+  return category === 'movie' ? 'movie' : 'tv'
+}
+
 const SOURCE_LABEL: Record<AutofillSource, string> = { tmdb: 'TMDB', bangumi: 'Bangumi' }
+const KIND_LABEL: Record<AutofillKind, string> = { movie: '电影', tv: '剧集' }
 
 export function AutofillDialog({
   item,
@@ -25,8 +37,12 @@ export function AutofillDialog({
   onClose: () => void
   onApplied: () => void
 }) {
+  const cats = useCategories()
   const [step, setStep] = useState<Step>('search')
   const [source, setSource] = useState<AutofillSource>(defaultSourceFor(item.category))
+  const [kind, setKind] = useState<AutofillKind>(defaultKindFor(item.category))
+  /** 本次结果是否来自「另一检索类型无结果后的自动改搜」；值为原检索类型 */
+  const [fallbackFrom, setFallbackFrom] = useState<AutofillKind | null>(null)
   const [query, setQuery] = useState(item.title)
   const [candidates, setCandidates] = useState<AutofillCandidate[]>([])
   const [searched, setSearched] = useState(false)
@@ -54,6 +70,8 @@ export function AutofillDialog({
     requestId.current++
     setStep('search')
     setSource(defaultSourceFor(item.category))
+    setKind(defaultKindFor(item.category))
+    setFallbackFrom(null)
     setQuery(item.title)
     setCandidates([])
     setSearched(false)
@@ -82,11 +100,20 @@ export function AutofillDialog({
   async function doSearch() {
     const id = ++requestId.current
     const src = source
+    const requestedKind = src === 'tmdb' ? kind : undefined
     setBusy(true)
     setError('')
+    setFallbackFrom(null)
     try {
-      const d = await api.autofillPreview({ item_id: item.id, source: src, query: query || undefined })
+      const d = await api.autofillPreview({
+        item_id: item.id,
+        source: src,
+        kind: requestedKind,
+        query: query || undefined,
+      })
       if (id !== requestId.current) return
+      if (d.kind) setKind(d.kind)
+      setFallbackFrom(d.fallback && requestedKind ? requestedKind : null)
       setCandidates(d.candidates)
       setSearched(true)
       setBusy(false)
@@ -99,6 +126,8 @@ export function AutofillDialog({
   async function pickCandidate(c: AutofillCandidate) {
     const id = ++requestId.current
     const src = source
+    const candidateKind = src === 'tmdb' ? c.kind ?? kind : undefined
+    if (candidateKind) setKind(candidateKind)
     setPicked(c)
     setBusy(true)
     setError('')
@@ -106,6 +135,7 @@ export function AutofillDialog({
       const d = await api.autofillFields({
         item_id: item.id,
         source: src,
+        kind: candidateKind,
         external_id: c.externalId,
         season: c.seasonNumber ?? undefined,
       })
@@ -137,6 +167,7 @@ export function AutofillDialog({
       const d = await api.autofillApply({
         item_id: item.id,
         source: src,
+        kind: src === 'tmdb' ? candidate.kind ?? kind : undefined,
         external_id: candidate.externalId,
         season: candidate.seasonNumber ?? undefined,
         fields,
@@ -173,9 +204,20 @@ export function AutofillDialog({
     }
   }
 
-  const effectiveSeason = source === 'tmdb' && item.category !== 'movie'
+  const effectiveKind: AutofillKind = picked?.kind ?? kind
+  const effectiveSeason = source === 'tmdb' && effectiveKind === 'tv'
     ? seasonFromTitle(item.title) ?? item.season ?? picked?.seasonNumber
     : null
+
+  // 检索类型与条目类别指向不同库时，应用会同步修正类别（与后端保持一致：仅 movie ↔ series）
+  const targetCategory = effectiveKind === 'tv' ? 'series' : 'movie'
+  const categoryFix =
+    source === 'tmdb' &&
+    (item.category === 'movie' || item.category === 'series') &&
+    item.category !== targetCategory &&
+    cats.all.some((c) => c.id === targetCategory && !c.hidden)
+      ? targetCategory
+      : null
 
   return (
     <Modal open={open} title="自动补全" onClose={handleClose} wide>
@@ -193,6 +235,7 @@ export function AutofillDialog({
               setStep('search')
               setCandidates([])
               setSearched(false)
+              setFallbackFrom(null)
               setPicked(null)
               setOptions(null)
               setBusy(false)
@@ -204,6 +247,36 @@ export function AutofillDialog({
         ))}
         <span className="text-xs text-faint">默认只填空位；勾选「覆盖」可替换已有内容（可撤回）</span>
       </div>
+
+      {source === 'tmdb' && (
+        <div className="mb-3 flex items-center gap-2 text-sm">
+          <span className="label">检索类型</span>
+          {(['movie', 'tv'] as AutofillKind[]).map((k) => (
+            <button
+              key={k}
+              className={`chip ${kind === k ? 'chip-on' : ''}`}
+              onClick={() => {
+                if (kind === k) return
+                requestId.current++
+                setKind(k)
+                setStep('search')
+                setCandidates([])
+                setSearched(false)
+                setFallbackFrom(null)
+                setPicked(null)
+                setOptions(null)
+                setBusy(false)
+                setError('')
+              }}
+            >
+              {KIND_LABEL[k]}
+            </button>
+          ))}
+          <span className="text-xs text-faint">
+            按电影或剧集检索；与条目类别不一致时，应用会同步修正类别（可撤回）
+          </span>
+        </div>
+      )}
 
       {step === 'search' && (
         <div>
@@ -225,6 +298,11 @@ export function AutofillDialog({
               搜索
             </button>
           </div>
+          {fallbackFrom && (
+            <p className="mb-2 text-xs text-soft">
+              在「{KIND_LABEL[fallbackFrom]}」中没有找到结果，以下是从「{KIND_LABEL[kind]}」中搜到的候选。
+            </p>
+          )}
           {candidates.length > 0 ? (
             <ul className="max-h-96 space-y-1.5 overflow-y-auto">
               {candidates.map((c) => (
@@ -270,6 +348,12 @@ export function AutofillDialog({
             匹配到：<span className="font-medium text-ink">{options.displayTitle || picked.title}</span>
             {picked.year ? <span className="text-faint">（{picked.year}）</span> : null}
           </p>
+          {categoryFix && (
+            <p className="mb-3 text-xs text-faint">
+              检索类型为「{KIND_LABEL[effectiveKind]}」，应用时会把类别从
+              「{cats.labelOf(item.category)}」同步为「{cats.labelOf(categoryFix)}」（可撤回）。
+            </p>
+          )}
           {effectiveSeason && item.season !== effectiveSeason && (
             <p className="mb-3 text-xs text-faint">
               应用该季信息时会同步记录季号 {effectiveSeason}，撤回时一并恢复。

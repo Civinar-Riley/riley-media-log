@@ -112,6 +112,8 @@ export interface Item {
 
 /** 自动补全 */
 export type AutofillSource = 'tmdb' | 'bangumi'
+/** TMDB 检索类型：电影库或剧集库 */
+export type AutofillKind = 'movie' | 'tv'
 
 export interface AutofillCandidate {
   externalId: string
@@ -120,6 +122,8 @@ export interface AutofillCandidate {
   coverThumb: string | null
   overview: string
   rating: number | null
+  /** TMDB 候选所属检索类型（Bangumi 候选不带） */
+  kind?: AutofillKind
   /** 分季条目的季号 / 该季集数 / 该季开播年份（仅影视候选预览时附带） */
   seasonNumber?: number | null
   seasonEpisodeCount?: number | null
@@ -165,6 +169,7 @@ export const AUTOFILL_FIELD_LABELS: Record<string, string> = {
   actors: '主演',
   authors: '作者',
   episode_count: '总集数',
+  category: '类别',
   external_rating: '外部评分',
   tmdb_id: 'TMDB ID',
   bgm_id: 'Bangumi ID',

@@ -15,8 +15,10 @@ import {
   undoAutofill,
   defaultSource,
   itemSeason,
+  tmdbKindForCategory,
   AUTOFILL_FIELDS,
 } from '../autofill/service'
+import type { AutofillKind } from '../../shared/types'
 
 export const autofillRoutes = new Hono<{ Bindings: Env }>()
 
@@ -49,15 +51,29 @@ autofillRoutes.post('/preview', async (c) => {
   else if (typeof data.year === 'number') year = data.year
   else if (typeof item.year === 'number') year = item.year
   try {
-    const { candidates } = await searchCandidates(
-      c.env,
-      category,
-      source,
-      query,
-      year,
-      itemSeason(item, query)
-    )
-    return c.json({ source, candidates })
+    const season = itemSeason(item, query)
+    const search = async (kind?: AutofillKind) =>
+      (await searchCandidates(c.env, category, source, query, year, season, kind)).candidates
+    let kind: AutofillKind | undefined
+    let candidates
+    let fallback = false
+    if (source === 'tmdb') {
+      kind = data.kind ?? tmdbKindForCategory(category)
+      candidates = await search(kind)
+      // 当前检索类型没有结果时自动改搜另一类型（常见于误把剧集建成电影）
+      if (!candidates.length) {
+        const alt: AutofillKind = kind === 'movie' ? 'tv' : 'movie'
+        const altCandidates = await search(alt)
+        if (altCandidates.length) {
+          kind = alt
+          candidates = altCandidates
+          fallback = true
+        }
+      }
+    } else {
+      candidates = await search()
+    }
+    return c.json({ source, kind, fallback, candidates })
   } catch (e) {
     return c.json({ error: e instanceof Error ? e.message : '搜索失败', source }, 502)
   }
@@ -84,7 +100,8 @@ autofillRoutes.post('/apply', async (c) => {
     data.external_id,
     data.fields,
     data.overwrite === true,
-    data.season
+    data.season,
+    data.kind
   )
   if ('error' in result && result.error) {
     const status = result.error.includes('不存在') ? 404 : 400
@@ -115,7 +132,7 @@ autofillRoutes.post('/fields', async (c) => {
       503
     )
   }
-  const result = await autofillFieldOptions(c.env, data.item_id, data.source, data.external_id, data.season)
+  const result = await autofillFieldOptions(c.env, data.item_id, data.source, data.external_id, data.season, data.kind)
   if ('error' in result) {
     const status = result.error.includes('不存在') ? 404 : 400
     return c.json({ ...result, error: result.error }, status)

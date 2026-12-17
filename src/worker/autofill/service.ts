@@ -1,12 +1,13 @@
 // 自动补全服务：外部源字段映射、只填空位、快照日志与撤回
 import { parseArr } from '../db'
 import type { AutofillCandidate, CategoryDef } from '../../shared/types'
+import type { AutofillKind } from '../../shared/types'
 import { AUTOFILL_FIELD_LABELS } from '../../shared/types'
 import { toPinyinText, toPinyinInitial } from '../pinyin'
 import { tmdbSearch, tmdbDetails, tmdbConfigured } from './tmdb'
 import { bgmSearch, bgmDetails, bgmConfigured, bgmSubjectType } from './bangumi'
 import { seasonFromTitle } from '../../shared/season'
-import { normalizeItemPeople } from '../routes/settings'
+import { normalizeItemPeople, readCategories } from '../routes/settings'
 
 export type AutofillSource = 'tmdb' | 'bangumi'
 
@@ -25,6 +26,11 @@ export function defaultSource(category: string): AutofillSource {
   return category === 'novel' || category === 'manga' || category === 'anime'
     ? 'bangumi'
     : 'tmdb'
+}
+
+/** 类别 → 默认 TMDB 检索类型（电影走电影库，其余影视类走剧集库） */
+export function tmdbKindForCategory(category: string): AutofillKind {
+  return category === 'movie' ? 'movie' : 'tv'
 }
 
 export const AUTOFILL_SOURCE_LABEL: Record<AutofillSource, string> = {
@@ -89,11 +95,13 @@ export async function applyAutofill(
   externalId: string,
   requested: string[],
   overwrite = false,
-  candidateSeason?: number
+  candidateSeason?: number,
+  kindOverride?: AutofillKind
 ): Promise<AppliedResult | { error: string }> {
   const item = await db.prepare('SELECT * FROM items WHERE id = ?').bind(itemId).first()
   if (!item) return { error: '条目不存在' }
-  const season = source === 'tmdb' && item.category !== 'movie'
+  const kind: AutofillKind = kindOverride ?? tmdbKindForCategory(item.category as string)
+  const season = source === 'tmdb' && kind === 'tv'
     ? itemSeason(item) ?? candidateSeason ?? null
     : null
 
@@ -101,7 +109,7 @@ export async function applyAutofill(
   try {
     details =
       source === 'tmdb'
-        ? await tmdbDetails(env, item.category === 'movie' ? 'movie' : 'tv', externalId, season)
+        ? await tmdbDetails(env, kind, externalId, season)
         : await bgmDetails(env, externalId)
   } catch (e) {
     return { error: e instanceof Error ? e.message : '外部数据源请求失败' }
@@ -151,6 +159,23 @@ export async function applyAutofill(
   if (isEmptyValue(idColumn, currentId) || (overwrite && String(currentId) !== externalId)) {
     patch[idColumn] = externalId
     logFields[idColumn] = { before: currentId ?? null, after: externalId }
+  }
+
+  // 选了与条目类别不一致的检索类型（电影库 ↔ 剧集库）时，同步修正类别；
+  // 只修正默认的 movie / series 这一对，写入快照以便随补全一起撤回。
+  if (source === 'tmdb' && Object.keys(patch).length) {
+    const currentCategory = item.category as string
+    const targetCategory = kind === 'tv' ? 'series' : 'movie'
+    if (
+      (currentCategory === 'movie' || currentCategory === 'series') &&
+      currentCategory !== targetCategory
+    ) {
+      const categories = await readCategories(db)
+      if (categories.some((c) => c.id === targetCategory && !c.hidden)) {
+        patch.category = targetCategory
+        logFields.category = { before: currentCategory, after: targetCategory }
+      }
+    }
   }
 
   if (!Object.keys(patch).length) {
@@ -266,7 +291,8 @@ export async function autofillFieldOptions(
   itemId: number,
   source: AutofillSource,
   externalId: string,
-  candidateSeason?: number
+  candidateSeason?: number,
+  kindOverride?: AutofillKind
 ): Promise<
   | { error: string }
   | {
@@ -278,11 +304,17 @@ export async function autofillFieldOptions(
   const item = await env.DB.prepare('SELECT * FROM items WHERE id = ?').bind(itemId).first()
   if (!item) return { error: '条目不存在' }
 
+  const kind: AutofillKind = kindOverride ?? tmdbKindForCategory(item.category as string)
   let details
   try {
     details =
       source === 'tmdb'
-        ? await tmdbDetails(env, item.category === 'movie' ? 'movie' : 'tv', externalId, itemSeason(item) ?? candidateSeason)
+        ? await tmdbDetails(
+            env,
+            kind,
+            externalId,
+            kind === 'tv' ? itemSeason(item) ?? candidateSeason : null
+          )
         : await bgmDetails(env, externalId)
   } catch (e) {
     return { error: e instanceof Error ? e.message : '外部数据源请求失败' }
@@ -312,13 +344,19 @@ export async function searchCandidates(
   source: AutofillSource | undefined,
   query: string,
   year?: number,
-  season?: number | null
-): Promise<{ source: AutofillSource; candidates: AutofillCandidate[] }> {
+  season?: number | null,
+  kindOverride?: AutofillKind
+): Promise<{ source: AutofillSource; kind?: AutofillKind; candidates: AutofillCandidate[] }> {
   const src: AutofillSource = source ?? defaultSource(category)
   if (src === 'tmdb') {
     if (!tmdbConfigured(env)) throw new Error('未配置 TMDB_API_KEY，请在 Cloudflare 后台设置后重试')
-    const kind = category === 'movie' ? 'movie' : 'tv'
-    return { source: src, candidates: await tmdbSearch(env, kind, query, year, season) }
+    const kind = kindOverride ?? tmdbKindForCategory(category)
+    const found = await tmdbSearch(env, kind, query, year, season)
+    return {
+      source: src,
+      kind,
+      candidates: found.map((c) => ({ ...c, kind })),
+    }
   }
   const type = bgmSubjectType(category)
   return { source: src, candidates: await bgmSearch(env, query, type) }
