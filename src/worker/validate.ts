@@ -97,10 +97,13 @@ export const changePasswordSchema = z.object({
 
 export const AUTOFILL_SOURCES = ['tmdb', 'bangumi'] as const
 const autofillSourceSchema = z.enum(AUTOFILL_SOURCES)
+const autofillKindSchema = z.enum(['movie', 'tv'])
 
 export const autofillPreviewSchema = z.object({
   item_id: z.number().int().positive(),
   source: autofillSourceSchema.optional(),
+  /** TMDB 检索类型覆盖；不传时按条目类别推导 */
+  kind: autofillKindSchema.optional(),
   query: z.string().trim().max(200).optional(),
   year: z.number().int().nullable().optional(), // 显式传 null = 不带年份过滤搜索
 })
@@ -108,6 +111,7 @@ export const autofillPreviewSchema = z.object({
 export const autofillApplySchema = z.object({
   item_id: z.number().int().positive(),
   source: autofillSourceSchema,
+  kind: autofillKindSchema.optional(),
   external_id: z.string().trim().min(1).max(40).regex(/^\d+$/, '外部 ID 必须是数字'),
   season: z.number().int().min(1).max(200).optional(),
   fields: z.array(z.string().trim().min(1).max(40)).min(1, '至少选择一个要补全的字段').max(10),
@@ -118,6 +122,7 @@ export const autofillApplySchema = z.object({
 export const autofillFieldOptionsSchema = z.object({
   item_id: z.number().int().positive(),
   source: autofillSourceSchema,
+  kind: autofillKindSchema.optional(),
   external_id: z.string().trim().min(1).max(40).regex(/^\d+$/, '外部 ID 必须是数字'),
   season: z.number().int().min(1).max(200).optional(),
 })

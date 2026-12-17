@@ -4,6 +4,7 @@ import type {
   AutofillApplyResult,
   AutofillCandidate,
   AutofillFieldOptions,
+  AutofillKind,
   AutofillLog,
   AutofillSource,
   CategoryDef,
@@ -114,16 +115,33 @@ export const api = {
 
   autofillLogs: (item_id: number) => req<AutofillLog[]>(`/api/autofill/logs?item_id=${item_id}`),
   autofillStatus: () => req<{ tmdb: boolean; bangumi: boolean }>('/api/autofill/status'),
-  autofillPreview: (body: { item_id: number; source?: AutofillSource; query?: string; year?: number | null }) =>
-    req<{ source: AutofillSource; candidates: AutofillCandidate[] }>('/api/autofill/preview', {
+  autofillPreview: (body: {
+    item_id: number
+    source?: AutofillSource
+    kind?: AutofillKind
+    query?: string
+    year?: number | null
+  }) =>
+    req<{
+      source: AutofillSource
+      kind?: AutofillKind
+      fallback?: boolean
+      candidates: AutofillCandidate[]
+    }>('/api/autofill/preview', {
       method: 'POST',
       body: JSON.stringify(body),
     }),
-  autofillFields: (body: { item_id: number; source: AutofillSource; external_id: string; season?: number }) =>
-    req<AutofillFieldOptions>('/api/autofill/fields', { method: 'POST', body: JSON.stringify(body) }),
+  autofillFields: (body: {
+    item_id: number
+    source: AutofillSource
+    kind?: AutofillKind
+    external_id: string
+    season?: number
+  }) => req<AutofillFieldOptions>('/api/autofill/fields', { method: 'POST', body: JSON.stringify(body) }),
   autofillApply: (body: {
     item_id: number
     source: AutofillSource
+    kind?: AutofillKind
     external_id: string
     fields: string[]
     overwrite?: boolean
