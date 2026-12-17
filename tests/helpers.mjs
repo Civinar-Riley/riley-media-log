@@ -51,13 +51,18 @@ class MockD1 {
   }
 }
 
-export function createDb() {
+export function createDb({ until = null } = {}) {
   const db = new MockD1()
   for (const file of readdirSync(MIGRATIONS).sort()) {
     if (!file.endsWith('.sql')) continue
+    if (until && file > until) break
     db.sqlite.exec(readFileSync(join(MIGRATIONS, file), 'utf8'))
   }
   return db
+}
+
+export function applyMigration(db, file) {
+  db.sqlite.exec(readFileSync(join(MIGRATIONS, file), 'utf8'))
 }
 
 export function insertItem(db, fields) {

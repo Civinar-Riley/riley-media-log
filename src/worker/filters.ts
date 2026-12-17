@@ -48,19 +48,19 @@ function searchCond(q: string): Cond {
   }
 }
 
-/** JSON 数组字段（tags/regions/creators）的「任一/全部」匹配条件 */
+/** 多值字段（tags/regions/authors/directors/actors）的「任一/全部」匹配条件，走倒排索引表 */
 function jsonFieldCond(field: string, values: string[], mode: 'any' | 'all') {
   const unique = [...new Set(values)]
-  const params = [JSON.stringify(unique)]
+  const json = JSON.stringify(unique)
   if (mode === 'any') {
     return {
-      sql: `EXISTS (SELECT 1 FROM json_each(i.${field}) je WHERE je.value IN (SELECT value FROM json_each(?)))`,
-      params,
+      sql: `EXISTS (SELECT 1 FROM item_field_values v WHERE v.item_id = i.id AND v.field = ? AND v.value IN (SELECT value FROM json_each(?)))`,
+      params: [field, json],
     }
   }
   return {
-    sql: `(SELECT COUNT(DISTINCT je.value) FROM json_each(i.${field}) je WHERE je.value IN (SELECT value FROM json_each(?))) = ?`,
-    params: [...params, unique.length],
+    sql: `(SELECT COUNT(DISTINCT v.value) FROM item_field_values v WHERE v.item_id = i.id AND v.field = ? AND v.value IN (SELECT value FROM json_each(?))) = ?`,
+    params: [field, json, unique.length],
   }
 }
 

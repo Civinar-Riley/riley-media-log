@@ -4,14 +4,26 @@ import { parseArr, nowISO, batchInChunks } from '../db'
 import { VALUE_FIELDS } from '../../shared/fields'
 import type { ItemFieldDef } from '../../shared/fields'
 
-/** 枚举某字段全部取值与条目计数（数组字段展开 JSON，单值字段直接分组） */
+/** 枚举某字段全部取值与条目计数（数组字段走倒排索引，单值字段直接分组） */
 function valueCounts(db: D1Database, field: ItemFieldDef) {
-  const sql = field.array
-    ? `SELECT je.value AS v, COUNT(DISTINCT i.id) AS n FROM items i, json_each(i.${field.key}) je
-       GROUP BY je.value ORDER BY n DESC, v COLLATE NOCASE`
-    : `SELECT ${field.key} AS v, COUNT(*) AS n FROM items i WHERE i.${field.key} <> ''
-       GROUP BY ${field.key} ORDER BY n DESC, v COLLATE NOCASE`
-  return db.prepare(sql).all<{ v: string; n: number }>()
+  if (field.array) {
+    return db
+      .prepare(
+        `SELECT v.value AS v, COUNT(DISTINCT v.item_id) AS n
+         FROM item_field_values v
+         WHERE v.field = ?
+         GROUP BY v.value ORDER BY n DESC, v COLLATE NOCASE`
+      )
+      .bind(field.key)
+      .all<{ v: string; n: number }>()
+  }
+  const key = field.key
+  return db
+    .prepare(
+      `SELECT ${key} AS v, COUNT(*) AS n FROM items i WHERE i.${key} <> ''
+       GROUP BY ${key} ORDER BY n DESC, v COLLATE NOCASE`
+    )
+    .all<{ v: string; n: number }>()
 }
 
 export const fieldsRoutes = new Hono<{ Bindings: Env }>()
@@ -72,10 +84,13 @@ fieldsRoutes.post('/rename', async (c) => {
   const now = nowISO()
   const ph = fromList.map(() => '?').join(',')
   const rows = await c.env.DB.prepare(
-    `SELECT id, ${key} AS vals FROM items i
-     WHERE EXISTS (SELECT 1 FROM json_each(i.${key}) je WHERE je.value IN (${ph}))`
+    `SELECT i.id, i.${key} AS vals FROM items i
+     WHERE EXISTS (
+       SELECT 1 FROM item_field_values v
+       WHERE v.item_id = i.id AND v.field = ? AND v.value IN (${ph})
+     )`
   )
-    .bind(...fromList)
+    .bind(key, ...fromList)
     .all()
 
   const stmts: D1PreparedStatement[] = []

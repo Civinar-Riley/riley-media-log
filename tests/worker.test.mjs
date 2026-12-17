@@ -1,6 +1,6 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { createDb, insertItem, saveCategories } from './helpers.mjs'
+import { applyMigration, createDb, insertItem, saveCategories } from './helpers.mjs'
 import { applyAutofill, undoAutofill, searchCandidates } from '../src/worker/autofill/service.ts'
 import { fieldsRoutes } from '../src/worker/routes/fields.ts'
 import { statsRoutes } from '../src/worker/routes/stats.ts'
@@ -229,9 +229,38 @@ test('字段注册表派生的 facets / stats 输出结构与筛选条件', asyn
     regions: ['日本'],
     region_mode: 'any',
   })
-  assert.match(where.sql, /json_each\(i\.tags\)/)
-  assert.match(where.sql, /json_each\(i\.regions\)/)
+  assert.match(where.sql, /item_field_values/)
+  assert.ok(where.params.includes('tags') && where.params.includes('regions'))
   assert.equal(where.params.filter((p) => p === '["科幻"]').length, 1)
+})
+
+test('多值字段倒排索引：旧数据回填、更新同步与删除清理', async () => {
+  const db = createDb({ until: '0007_search_norm.sql' })
+  const itemId = insertItem(db, {
+    title: '旧条目',
+    category: 'movie',
+    tags: JSON.stringify(['科幻', '经典']),
+    actors: JSON.stringify(['演员甲']),
+  })
+  applyMigration(db, '0008_field_value_index.sql')
+  const select = () =>
+    db
+      .prepare('SELECT field, value FROM item_field_values WHERE item_id = ? ORDER BY field, value')
+      .bind(itemId)
+      .all()
+  let rows = await select()
+  assert.deepEqual(
+    rows.results.map((r) => `${r.field}:${r.value}`).sort(),
+    ['actors:演员甲', 'tags:经典', 'tags:科幻'].sort()
+  )
+
+  await db.prepare('UPDATE items SET tags = ? WHERE id = ?').bind(JSON.stringify(['悬疑']), itemId).run()
+  rows = await select()
+  assert.deepEqual(rows.results.map((r) => `${r.field}:${r.value}`), ['actors:演员甲', 'tags:悬疑'])
+
+  await db.prepare('DELETE FROM items WHERE id = ?').bind(itemId).run()
+  rows = await select()
+  assert.equal(rows.results.length, 0)
 })
 
 test('字段改名接口：多值字段合并去重、单值字段改名', async () => {

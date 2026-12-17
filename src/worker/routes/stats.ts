@@ -29,9 +29,12 @@ statsRoutes.get('/stats', async (c) => {
       Promise.all(
         STATS_FIELDS.map((f) =>
           c.env.DB.prepare(
-            `SELECT je.value AS v, COUNT(DISTINCT i.id) AS n FROM items i, json_each(i.${f.key}) je
-             GROUP BY je.value ORDER BY n DESC LIMIT 10`
-          ).all<{ v: string; n: number }>()
+            `SELECT value AS v, COUNT(DISTINCT item_id) AS n
+             FROM item_field_values WHERE field = ?
+             GROUP BY value ORDER BY n DESC LIMIT 10`
+          )
+            .bind(f.key)
+            .all<{ v: string; n: number }>()
         )
       ),
       c.env.DB.prepare(`SELECT rating, COUNT(*) AS n FROM items GROUP BY rating`).all(),
