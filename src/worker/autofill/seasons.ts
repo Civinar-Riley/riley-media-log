@@ -116,7 +116,10 @@ async function loadContext(env: Env, db: D1Database, itemId: number): Promise<Se
 function buildPlan(ctx: SeriesContext): SeriesSeasonsPlan {
   const today = todayLocal()
   const sourceCategory = ctx.item.category
-  const sourceBase = normalizeTitle((ctx.item.title as string) ?? '') || normalizeTitle(ctx.details.displayTitle)
+  const sourceTitle = (ctx.item.title as string) ?? ''
+  const sourceBase = normalizeTitle(sourceTitle) || normalizeTitle(ctx.details.displayTitle)
+  const sourceSeasonField =
+    typeof ctx.item.season === 'number' && ctx.item.season > 0 ? ctx.item.season : null
 
   const seasons: SeriesSeasonOption[] = (ctx.details.seasons ?? []).map((s) => {
     const existing = ctx.existingRows.find((row) => {
@@ -135,7 +138,8 @@ function buildPlan(ctx: SeriesContext): SeriesSeasonsPlan {
       suggestedTitle: seasonTitleFollowingStyle(
         ctx.baseTitle,
         s.seasonNumber,
-        (ctx.item.title as string) ?? ''
+        sourceTitle,
+        sourceSeasonField
       ),
       year: s.year,
       airDate: s.airDate,

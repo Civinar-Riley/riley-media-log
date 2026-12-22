@@ -522,6 +522,59 @@ test('综艺其他季：未关联 TMDB 时按同名自动匹配并补齐其他�
   }
 })
 
+test('其他季：原标题不带季号、季号记在字段里的条目，新增季保持纯标题', async () => {
+  const db = createDb()
+  const sourceId = insertItem(db, {
+    title: '一年一度喜剧大赛',
+    category: 'variety',
+    season: 2,
+    year: 2022,
+    tmdb_id: '136503',
+  })
+  const env = { DB: db, TMDB_API_KEY: 'test' }
+  const restore = stubFetch(async (input) => {
+    const url = new URL(String(input))
+    if (url.pathname === '/3/tv/136503') {
+      return jsonResponse({
+        id: 136503,
+        name: '一年一度喜剧大赛',
+        first_air_date: '2021-10-15',
+        vote_average: 8.4,
+        number_of_seasons: 3,
+        seasons: [
+          { season_number: 1, episode_count: 10, air_date: '2021-10-15' },
+          { season_number: 2, episode_count: 10, air_date: '2022-09-23' },
+          { season_number: 3, episode_count: 10, air_date: '2024-10-18' },
+        ],
+      })
+    }
+    throw new Error(`意外的请求：${url}`)
+  })
+  try {
+    const planRes = await itemsRoutes.request(`http://localhost/${sourceId}/seasons`, undefined, env)
+    assert.equal(planRes.status, 200)
+    const plan = await planRes.json()
+    assert.equal(plan.currentSeason, 2)
+    assert.equal(plan.seasons[2].suggestedTitle, '一年一度喜剧大赛')
+
+    const addRes = await itemsRoutes.request(
+      `http://localhost/${sourceId}/seasons`,
+      {
+        method: 'POST',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify({ seasons: [3] }),
+      },
+      env
+    )
+    assert.equal(addRes.status, 200)
+    const added = await addRes.json()
+    assert.equal(added.created[0].title, '一年一度喜剧大赛')
+    assert.equal(added.created[0].season, 3)
+  } finally {
+    restore()
+  }
+})
+
 test('字段改名接口：多值字段合并去重、单值字段改名', async () => {
   const db = createDb()
   const a = insertItem(db, {
