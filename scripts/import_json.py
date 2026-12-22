@@ -27,7 +27,7 @@ FINISH_ZH = {'完结': 'finished', '连载': 'ongoing', '烂尾': 'ruined'}
 # 透传给 API 的字段（title/category/status 单独处理）
 PASS_FIELDS = [
     'year', 'season', 'regions', 'tags', 'authors', 'directors', 'actors',
-    'progress', 'episode_count', 'rating', 'cover_url', 'channel', 'finish_status', 'notes', 'review',
+    'progress', 'episode_count', 'rating', 'cover_url', 'channel', 'finish_status', 'notes', 'review', 'overview',
 ]
 NUM_FIELDS = ('year', 'season', 'episode_count', 'rating')
 

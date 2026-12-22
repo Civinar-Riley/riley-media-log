@@ -37,7 +37,7 @@ function isEmptyValue(column: string, value: unknown): boolean {
 /** 撤回时的空值默认（按列语义） */
 function emptyDefaultFor(column: string): unknown {
   if (isArrayField(column)) return '[]'
-  if (['cover_url', 'channel'].includes(column)) return ''
+  if (['cover_url', 'channel', 'overview'].includes(column)) return ''
   return null
 }
 

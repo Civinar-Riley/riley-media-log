@@ -126,6 +126,7 @@ test('字段注册表自洽：键唯一、标签齐全、派生清单与功能�
       'directors',
       'episode_count',
       'external_rating',
+      'overview',
       'regions',
       'tags',
       'title',

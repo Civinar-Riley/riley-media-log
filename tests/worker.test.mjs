@@ -127,6 +127,54 @@ test('自动补全：预检字段选项同时返回覆盖项的旧值摘要与�
   }
 })
 
+test('简介字段：新建与更新可写入，自动补全可填简介并撤回到空串', async () => {
+  const db = createDb()
+  const createRes = await itemsRoutes.request(
+    'http://localhost/',
+    {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ title: '简介测试', category: 'series', overview: '手动梗概' }),
+    },
+    { DB: db }
+  )
+  assert.equal(createRes.status, 201)
+  const created = await createRes.json()
+  assert.equal(created.overview, '手动梗概')
+  const itemId = created.id
+
+  const updateRes = await itemsRoutes.request(
+    `http://localhost/${itemId}`,
+    {
+      method: 'PUT',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ overview: '' }),
+    },
+    { DB: db }
+  )
+  assert.equal((await updateRes.json()).overview, '')
+
+  const env = { DB: db, TMDB_API_KEY: 'test' }
+  const restore = stubFetch(async (input) => {
+    const url = new URL(String(input))
+    if (url.pathname === '/3/tv/123') return jsonResponse(TV_DETAILS)
+    throw new Error(`意外的请求：${url}`)
+  })
+  try {
+    const result = await applyAutofill(env, db, itemId, 'tmdb', '123', ['overview'])
+    assert.equal(result.applied.overview.after, '剧集简介')
+    const filled = await db.prepare('SELECT overview FROM items WHERE id = ?').bind(itemId).first()
+    assert.equal(filled.overview, '剧集简介')
+
+    const undone = await undoAutofill(db, result.logId)
+    assert.ok(undone.restored.includes('overview'))
+    const restored = await db.prepare('SELECT overview FROM items WHERE id = ?').bind(itemId).first()
+    assert.equal(restored.overview, '')
+  } finally {
+    restore()
+  }
+})
+
 test('默认检索类型按类别能力：电影条目查电影详情且不改类别', async () => {
   const db = createDb()
   const itemId = insertItem(db, { title: '电影条目', category: 'movie' })

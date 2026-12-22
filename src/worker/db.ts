@@ -53,6 +53,7 @@ export function mapItem(row: Record<string, unknown>): Item {
     finish_status: (row.finish_status as FinishStatus | null) ?? null,
     notes: (row.notes as string) ?? '',
     review: (row.review as string) ?? '',
+    overview: (row.overview as string) ?? '',
     tmdb_id: (row.tmdb_id as string | null) ?? null,
     bgm_id: (row.bgm_id as number | null) ?? null,
     external_rating: (row.external_rating as number | null) ?? null,

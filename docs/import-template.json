@@ -27,7 +27,8 @@
       "finish_status": null,
       "cover_url": "",
       "notes": "备注随便写",
-      "review": "观后感随便写"
+      "review": "观后感随便写",
+      "overview": "官方剧情梗概（可留空，之后用自动补全填）"
     },
     {
       "title": "示例：最少只填标题和状态",

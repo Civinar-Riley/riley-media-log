@@ -28,7 +28,7 @@ import time
 from common import api, fetch_all_items, install_proxy, is_local, load_token
 
 BASE = 'http://localhost:5173'
-ALL_FIELDS = ['cover_url', 'year', 'regions', 'tags', 'directors', 'actors', 'authors', 'episode_count', 'external_rating']
+ALL_FIELDS = ['cover_url', 'year', 'regions', 'tags', 'directors', 'actors', 'authors', 'episode_count', 'external_rating', 'overview']
 
 
 def title_variants(title):

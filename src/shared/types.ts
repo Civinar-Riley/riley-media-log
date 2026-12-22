@@ -109,6 +109,8 @@ export interface Item {
   finish_status: FinishStatus | null
   notes: string
   review: string
+  /** 作品简介 / 剧情梗概（来自 TMDB / Bangumi 或手动填写） */
+  overview: string
   tmdb_id: string | null
   bgm_id: number | null
   /** 外部源评分（TMDB/Bangumi），与个人评分分开 */

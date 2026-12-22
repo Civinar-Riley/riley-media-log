@@ -86,9 +86,9 @@ itemsRoutes.post('/', async (c) => {
   const row = await c.env.DB.prepare(
     `INSERT INTO items
        (title, pinyin, pinyin_initial, category, year, season, regions, tags, authors, directors, actors,
-        status, progress, episode_count, rating, cover_url, channel, finish_status, notes, review, tmdb_id,
+        status, progress, episode_count, rating, cover_url, channel, finish_status, notes, review, overview, tmdb_id,
         created_at, updated_at)
-     VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)
+     VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)
      RETURNING *`
   )
     .bind(
@@ -112,6 +112,7 @@ itemsRoutes.post('/', async (c) => {
       data.finish_status,
       data.notes,
       data.review,
+      data.overview,
       data.tmdb_id,
       now,
       now
