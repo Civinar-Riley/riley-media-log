@@ -83,6 +83,7 @@ export const ITEM_FIELDS: readonly ItemFieldDef[] = [
   { key: 'finish_status', label: '完结状态' },
   { key: 'notes', label: '备注' },
   { key: 'review', label: '观后感' },
+  { key: 'overview', label: '简介', autofill: true },
   { key: 'tmdb_id', label: 'TMDB ID' },
   { key: 'external_rating', label: '外部评分', autofill: true },
   { key: 'bgm_id', label: 'Bangumi ID' },

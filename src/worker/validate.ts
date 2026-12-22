@@ -32,6 +32,7 @@ const itemFields = {
   finish_status: z.enum(FINISH_STATUSES).nullish().transform((v) => v ?? null),
   notes: z.string().trim().max(5000),
   review: z.string().trim().max(5000),
+  overview: z.string().trim().max(5000),
   tmdb_id: z.string().trim().max(32).nullish().transform((v) => v ?? null),
 }
 
@@ -43,6 +44,7 @@ export const itemCreateSchema = z.object({
   channel: itemFields.channel.default(''),
   notes: itemFields.notes.default(''),
   review: itemFields.review.default(''),
+  overview: itemFields.overview.default(''),
 })
 
 /** 注意：不能直接 itemCreateSchema.partial()——Zod 4 会保留 default，

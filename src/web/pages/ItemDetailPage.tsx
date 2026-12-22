@@ -218,6 +218,12 @@ export default function ItemDetailPage() {
             </div>
           )}
 
+          {item.overview && (
+            <div className="card p-4">
+              <p className="label mb-1.5">简介</p>
+              <p className="text-sm break-words whitespace-pre-wrap text-soft">{item.overview}</p>
+            </div>
+          )}
           {item.notes && (
             <div className="card p-4">
               <p className="label mb-1.5">备注</p>

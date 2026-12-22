@@ -218,14 +218,15 @@ export async function addSeriesSeasons(
     const externalRating =
       typeof src.external_rating === 'number' ? src.external_rating : ctx.details.rating
     const finishStatus = (src.finish_status as string | null) ?? null
+    const overview = ((src.overview as string) || ctx.details.overview || '').slice(0, 5000)
 
     const row = await db
       .prepare(
         `INSERT INTO items
            (title, pinyin, pinyin_initial, category, year, season, regions, tags, authors, directors, actors,
-            status, progress, episode_count, rating, cover_url, channel, finish_status, notes, review, tmdb_id,
+            status, progress, episode_count, rating, cover_url, channel, finish_status, notes, review, overview, tmdb_id,
             external_rating, created_at, updated_at)
-         VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)
+         VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)
          RETURNING *`
       )
       .bind(
@@ -249,6 +250,7 @@ export async function addSeriesSeasons(
         finishStatus,
         '',
         '',
+        overview,
         ctx.tmdbId,
         externalRating ?? null,
         now,

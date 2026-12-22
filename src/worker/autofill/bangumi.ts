@@ -29,6 +29,7 @@ export interface BgmDetails {
     directors?: string[]
     actors?: string[]
     episode_count?: number
+    overview?: string
   }
 }
 
@@ -166,9 +167,12 @@ export async function bgmDetails(env: Env, externalId: string): Promise<BgmDetai
   const rawTitle = (raw.name_cn || raw.name || '').trim()
   if (rawTitle) fields.title = rawTitle
 
+  const overview = (raw.summary ?? '').trim().slice(0, 5000)
+  if (overview) fields.overview = overview
+
   return {
     displayTitle: rawTitle,
-    overview: (raw.summary ?? '').slice(0, 200),
+    overview,
     rating: typeof raw.rating?.score === 'number' && raw.rating.score > 0 ? raw.rating.score : null,
     fields,
   }

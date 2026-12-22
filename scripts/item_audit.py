@@ -27,10 +27,10 @@ from common import api, fetch_all_items, install_proxy, load_token
 # 快照默认记录的字段（数组/文本/数字混合，均为「自动补全可能触碰」的范围）
 DEFAULT_FIELDS = [
     'cover_url', 'year', 'regions', 'tags', 'directors', 'actors', 'authors',
-    'episode_count', 'external_rating', 'tmdb_id', 'bgm_id',
+    'episode_count', 'external_rating', 'tmdb_id', 'bgm_id', 'overview',
 ]
 # stats 子命令报告空值数量的字段（可空列）
-EMPTYABLE = ['cover_url', 'regions', 'tags', 'directors', 'actors', 'authors', 'episode_count', 'external_rating', 'tmdb_id', 'bgm_id']
+EMPTYABLE = ['cover_url', 'regions', 'tags', 'directors', 'actors', 'authors', 'episode_count', 'external_rating', 'tmdb_id', 'bgm_id', 'overview']
 
 
 def resolve_token(args):

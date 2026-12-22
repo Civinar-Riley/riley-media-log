@@ -43,6 +43,7 @@ export interface TmdbDetails {
     directors?: string[]
     actors?: string[]
     episode_count?: number
+    overview?: string
   }
 }
 
@@ -399,9 +400,12 @@ export async function tmdbDetails(
           }))
       : undefined
 
+  const overview = (raw.overview ?? '').trim().slice(0, 5000)
+  if (overview) fields.overview = overview
+
   return {
     displayTitle,
-    overview: (raw.overview ?? '').slice(0, 200),
+    overview,
     rating: typeof raw.vote_average === 'number' && raw.vote_average > 0 ? raw.vote_average : null,
     seasons,
     fields,

@@ -39,6 +39,7 @@ interface FormState {
   progressLegacy: string
   notes: string
   review: string
+  overview: string
   tmdb_id: string
 }
 
@@ -62,6 +63,7 @@ const EMPTY: FormState = {
   progressLegacy: '',
   notes: '',
   review: '',
+  overview: '',
   tmdb_id: '',
 }
 
@@ -112,6 +114,7 @@ function toForm(item: Item): FormState {
     progressLegacy: progress.legacy,
     notes: item.notes,
     review: item.review,
+    overview: item.overview ?? '',
     tmdb_id: item.tmdb_id ?? '',
   }
 }
@@ -300,6 +303,7 @@ function ItemForm({ itemId }: { itemId?: number }) {
           : form.progressLegacy,
         notes: form.notes.trim(),
         review: form.review.trim(),
+        overview: form.overview.trim(),
         tmdb_id: form.tmdb_id.trim() || null,
       }
       if (!editing) {
@@ -656,6 +660,17 @@ function ItemForm({ itemId }: { itemId?: number }) {
               />
             )}
           </div>
+        </div>
+
+        <div>
+          <label className="label mb-1.5 block">简介</label>
+          <textarea
+            className="input"
+            rows={3}
+            value={form.overview}
+            onChange={(e) => set('overview', e.target.value)}
+            placeholder="作品梗概，可由自动补全填入或手动编辑"
+          />
         </div>
 
         <div>
