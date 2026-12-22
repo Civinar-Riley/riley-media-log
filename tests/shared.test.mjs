@@ -35,6 +35,8 @@ test('季标题沿用原标题写法：补零 / 括号 / 空格 / Season', () =>
   assert.equal(seasonTitleFollowingStyle('Show', 3, 'Show Season 2'), 'Show Season 3')
   assert.equal(seasonTitleFollowingStyle('某剧', 3, '某剧 第二季'), '某剧 第3季')
   assert.equal(seasonTitleFollowingStyle('某剧', 2, '某剧'), '某剧 第2季')
+  assert.equal(seasonTitleFollowingStyle('一年一度喜剧大赛', 3, '一年一度喜剧大赛', 2), '一年一度喜剧大赛')
+  assert.equal(seasonTitleFollowingStyle('整剧条目', 2, '整剧条目', null), '整剧条目 第2季')
 })
 
 test('筛选参数解析：CSV、含逗号 JSON、白名单、默认排序与日期校验', () => {

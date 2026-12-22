@@ -45,11 +45,16 @@ const SEASON_STYLE_RE = /(第\s*[（(]?\s*)(\d{1,3})(\s*[）)]?\s*季)|\b(season
 export function seasonTitleFollowingStyle(
   baseTitle: string,
   seasonNumber: number,
-  sourceTitle = ''
+  sourceTitle = '',
+  sourceSeason: number | null = null
 ): string {
   const src = sourceTitle.trim()
   const m = src.match(SEASON_STYLE_RE)
-  if (!m) return `${baseTitle} 第${seasonNumber}季`
+  if (!m) {
+    // 原标题不带季号、季号单独记在 season 字段：新季也只用纯标题，靠季号字段区分
+    if (sourceSeason && sourceSeason > 0) return baseTitle
+    return `${baseTitle} 第${seasonNumber}季`
+  }
   const formatNumber = (digits: string) => {
     const width = digits.length > 1 && digits.startsWith('0') ? digits.length : 0
     return width ? String(seasonNumber).padStart(width, '0') : String(seasonNumber)
