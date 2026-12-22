@@ -385,8 +385,28 @@ export function AutofillDialog({
                   onChange={(e) => setChecked((prev) => ({ ...prev, [f.key]: e.target.checked }))}
                 />
                 <span className="text-soft">{f.label}</span>
-                <span className="ml-auto max-w-56 truncate text-xs text-faint" title={f.preview}>
-                  {f.preview}
+                <span className="ml-auto flex min-w-0 items-center justify-end gap-1.5 text-xs">
+                  {f.current && f.current !== f.preview ? (
+                    <>
+                      <span
+                        className="min-w-0 max-w-24 truncate text-faint line-through"
+                        title={`当前：${f.current}`}
+                      >
+                        {f.current}
+                      </span>
+                      <span className="shrink-0 text-faint">→</span>
+                      <span
+                        className="min-w-0 max-w-36 truncate text-soft"
+                        title={`将覆盖为：${f.preview}`}
+                      >
+                        {f.preview}
+                      </span>
+                    </>
+                  ) : (
+                    <span className="max-w-56 truncate text-faint" title={f.preview}>
+                      {f.preview}
+                    </span>
+                  )}
                 </span>
                 <span className="shrink-0 rounded bg-seal/15 px-1.5 py-0.5 text-[11px] text-seal">覆盖</span>
               </label>

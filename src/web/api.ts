@@ -90,6 +90,12 @@ export const api = {
 
   listItems: (f: ItemFilters, page: number, pageSize: number) =>
     req<PagedItems>(`/api/items?${filtersToQuery(f)}&page=${page}&page_size=${pageSize}`),
+  listItemIds: (f: ItemFilters) => req<{ ids: number[] }>(`/api/items/ids?${filtersToQuery(f)}`),
+  deleteItems: (ids: number[]) =>
+    req<{ ok: boolean; deleted: number }>('/api/items/batch-delete', {
+      method: 'POST',
+      body: JSON.stringify({ ids }),
+    }),
   findDuplicate: (title: string, category: string, season: number | null) => {
     const sp = new URLSearchParams({ title, category })
     if (season !== null) sp.set('season', String(season))

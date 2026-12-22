@@ -1,6 +1,6 @@
 // 自动补全服务：外部源字段映射、只填空位、快照日志与撤回
 import { parseArr } from '../db'
-import type { AutofillCandidate, AutofillKind, AutofillSource, CategoryDef } from '../../shared/types'
+import type { AutofillCandidate, AutofillFieldOption, AutofillKind, AutofillSource, CategoryDef } from '../../shared/types'
 import { AUTOFILL_FIELD_LABELS, AUTOFILL_FIELDS, isArrayField } from '../../shared/fields'
 import { categoryCapabilities, findCategoryCapabilities } from '../../shared/categories'
 import { toPinyinText, toPinyinInitial } from '../pinyin'
@@ -275,8 +275,8 @@ export async function autofillFieldOptions(
 ): Promise<
   | { error: string }
   | {
-      available: { key: string; label: string; preview: string }[]
-      filled: { key: string; label: string; preview: string }[]
+      available: AutofillFieldOption[]
+      filled: AutofillFieldOption[]
       displayTitle: string
       externalRating: number | null
     }> {
@@ -305,17 +305,28 @@ export async function autofillFieldOptions(
   const provided = details.fields as Record<string, unknown>
   if (details.rating !== null) provided.external_rating = details.rating
 
-  const available: { key: string; label: string; preview: string }[] = []
-  const filled: { key: string; label: string; preview: string }[] = []
+  const previewValue = (column: string, value: unknown): string => {
+    if (column === 'cover_url') return value ? '图片' : '无'
+    const text = Array.isArray(value) ? value.join(',') : value == null ? '' : String(value)
+    return text.slice(0, 60)
+  }
+  const available: AutofillFieldOption[] = []
+  const filled: AutofillFieldOption[] = []
   for (const key of AUTOFILL_FIELDS) {
     if (!(key in provided)) continue
-    const entry = {
+    const entry: AutofillFieldOption = {
       key,
       label: AUTOFILL_FIELD_LABELS[key] ?? key,
-      preview: key === 'cover_url' ? '图片' : String(provided[key]).slice(0, 60),
+      preview: previewValue(key, provided[key]),
     }
-    if (isEmptyValue(key, item[key as keyof typeof item])) available.push(entry)
-    else filled.push(entry)
+    const current = item[key as keyof typeof item]
+    if (isEmptyValue(key, current)) available.push(entry)
+    else {
+      filled.push({
+        ...entry,
+        current: previewValue(key, isArrayField(key) ? parseArr(current as string) : current),
+      })
+    }
   }
   return { available, filled, displayTitle: details.displayTitle, externalRating: details.rating }
 }

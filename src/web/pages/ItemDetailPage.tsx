@@ -78,7 +78,9 @@ export default function ItemDetailPage() {
     onMutate: () => setActionError(''),
     onSuccess: () => {
       invalidateLibrary(qc)
-      navigate('/', { replace: true })
+      // 从列表进来的优先原路返回，保留出发时的筛选与页码；直接打开详情页才回首页
+      if (window.history.state?.idx > 0) navigate(-1)
+      else navigate('/', { replace: true })
     },
     onError: fail,
   })

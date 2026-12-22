@@ -81,6 +81,10 @@ export const listOrderSchema = z.object({
   item_ids: z.array(z.number().int().positive()).max(1000),
 })
 
+export const batchDeleteSchema = z.object({
+  ids: z.array(z.number().int().positive()).min(1, '至少选择一个条目').max(10000, '一次最多删除 10000 条'),
+})
+
 export const addSeasonsSchema = z.object({
   seasons: z
     .array(z.number().int().min(1).max(200))

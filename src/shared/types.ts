@@ -142,7 +142,10 @@ export interface AutofillCandidate {
 export interface AutofillFieldOption {
   key: string
   label: string
+  /** 即将写入的新值摘要 */
   preview: string
+  /** 仅覆盖项（filled）附带：条目当前已有值摘要，便于界面展示「旧值 → 新值」 */
+  current?: string
 }
 
 export interface AutofillFieldOptions {
