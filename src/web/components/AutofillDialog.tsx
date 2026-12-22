@@ -319,7 +319,7 @@ export function AutofillDialog({
                       </span>
                       {c.seasonEpisodeCount != null && (
                         <span className="mt-0.5 inline-flex items-center rounded border border-line px-1.5 py-0.5 text-[11px] text-soft">
-                          第 {c.seasonNumber ?? item.season} 季 · {c.seasonEpisodeCount} 集
+                          第 {c.seasonNumber ?? item.season} 季 · {c.seasonEpisodeCount} {cats.capsOf(item.category).progressUnit}
                           {c.seasonYear ? ` · ${c.seasonYear} 年` : ''}
                         </span>
                       )}

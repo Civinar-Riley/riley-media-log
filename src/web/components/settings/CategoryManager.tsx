@@ -60,7 +60,7 @@ export function CategoryManager() {
     setNewLabel('')
   }
 
-  const dirty = draft !== null
+  const dirty = draft !== null && JSON.stringify(draft) !== JSON.stringify(all)
   const invalid = cats.some(
     (c) =>
       !c.label.trim() ||
@@ -113,7 +113,6 @@ export function CategoryManager() {
               value={c.label}
               maxLength={20}
               onChange={(e) => patchAt(i, { label: e.target.value })}
-              onFocus={() => setDraft(cats)}
             />
             <span className="text-xs text-faint">{counts.get(c.id) ?? 0} 条</span>
             <button

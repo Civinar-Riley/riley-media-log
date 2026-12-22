@@ -338,7 +338,7 @@ export default function ListPage() {
       ) : (
         <EmptyState
           title={hasActiveFilters ? '没有符合筛选的条目' : '这里还空着'}
-          hint={hasActiveFilters ? '换个条件试试，或清空筛选看全部。' : '点右上角「记一笔」开始记录，或者先把 Excel 存量导入。'}
+          hint={hasActiveFilters ? '换个条件试试，或清空筛选看全部。' : '点右上角「记一笔」开始记录，或者把已有的存量资料导入进来。'}
           action={
             hasActiveFilters ? (
               <button className="btn" onClick={clearFilters}>

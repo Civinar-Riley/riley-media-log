@@ -16,7 +16,9 @@ export function AliasManager() {
   const [error, setError] = useState('')
   const [notice, setNotice] = useState('')
   const cur = draft ?? aliases
-  const dirty = draft !== null
+  const aliasKey = (m: Record<string, string>) =>
+    JSON.stringify(Object.entries(m).sort(([a], [b]) => a.localeCompare(b)))
+  const dirty = draft !== null && aliasKey(draft) !== aliasKey(aliases)
   const entries = Object.entries(cur).sort((a, b) => a[1].localeCompare(b[1], 'zh') || a[0].localeCompare(b[0], 'zh'))
 
   const nameSuggestions = useMemo(() => {

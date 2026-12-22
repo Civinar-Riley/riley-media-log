@@ -1,10 +1,10 @@
 // 剧集其他季：根据条目关联的 TMDB 剧集 ID 列出各季（含库内收录情况），并批量创建缺失季
 import { logActivity, mapItem, nowISO, parseArr, todayLocal } from '../db'
 import { toPinyinText, toPinyinInitial } from '../pinyin'
-import { seasonFromTitle, stripSeasonMarker } from '../../shared/season'
+import { seasonFromTitle, seasonTitleFollowingStyle, stripSeasonMarker } from '../../shared/season'
 import { findCategoryCapabilities } from '../../shared/categories'
 import { readCategories } from '../routes/settings'
-import { tmdbConfigured, tmdbDetails } from './tmdb'
+import { tmdbConfigured, tmdbDetails, tmdbSearch, stripTitleQualifiers } from './tmdb'
 import type { TmdbDetails } from './tmdb'
 import type { AddSeasonsResult, Item, SeriesSeasonOption, SeriesSeasonsPlan } from '../../shared/types'
 
@@ -17,17 +17,49 @@ interface SeriesContext {
   details: TmdbDetails
   baseTitle: string
   currentSeason: number | null
+  progressUnit: string
   existingRows: ItemRow[]
 }
 
-function effectiveSeason(row: ItemRow): number | null {
+/** 条目的有效季号：标题里的「第 N 季」优先，其次是 season 字段；都没有时按第 1 季兜底 */
+function effectiveSeason(row: ItemRow, fallback: number | null = 1): number | null {
+  const fromTitle = seasonFromTitle((row.title as string) ?? '')
+  if (fromTitle) return fromTitle
   const s = row.season
   if (typeof s === 'number' && s > 0) return s
-  return seasonFromTitle((row.title as string) ?? '')
+  return fallback
 }
 
 function normalizeTitle(title: string): string {
   return stripSeasonMarker(title).trim().toLowerCase()
+}
+
+/** 自动匹配 TMDB 时用于比较标题：忽略季号、括号说明与大小写 */
+function matchKey(title: string): string {
+  return stripTitleQualifiers(stripSeasonMarker(title)).trim().toLowerCase()
+}
+
+/** 未关联 TMDB 时（手工记的条目），按标题在同名 TMDB 剧集中解析 ID */
+async function resolveTmdbTvId(
+  env: Env,
+  item: ItemRow
+): Promise<{ tmdbId: string } | ErrorResult> {
+  const title = ((item.title as string) ?? '').trim()
+  if (!title) return { error: '标题为空，无法匹配 TMDB 剧集', status: 400 }
+  const year = typeof item.year === 'number' && item.year > 0 ? item.year : undefined
+  let candidates
+  try {
+    candidates = await tmdbSearch(env, 'tv', stripSeasonMarker(title).trim() || title, year, null)
+  } catch (e) {
+    return { error: e instanceof Error ? e.message : 'TMDB 搜索失败', status: 502 }
+  }
+  const wanted = matchKey(title)
+  const exact = candidates.filter((c) => matchKey(c.title) === wanted)
+  if (!exact.length) {
+    return { error: '未在 TMDB 找到同名剧集，请先通过自动补全关联', status: 400 }
+  }
+  const chosen = exact.find((c) => year !== undefined && c.year === year) ?? exact[0]
+  return { tmdbId: chosen.externalId }
 }
 
 async function loadContext(env: Env, db: D1Database, itemId: number): Promise<SeriesContext | ErrorResult> {
@@ -40,13 +72,19 @@ async function loadContext(env: Env, db: D1Database, itemId: number): Promise<Se
   const categories = await readCategories(db)
   const caps = findCategoryCapabilities(categories, item.category as string)
   if (caps.tmdbKind !== 'tv') {
-    return { error: '只有剧集类条目支持添加其他季', status: 400 }
-  }
-  const tmdbId = item.tmdb_id ? String(item.tmdb_id).trim() : ''
-  if (!tmdbId) {
-    return { error: '该条目尚未关联 TMDB 剧集，请先完成自动补全', status: 400 }
+    return { error: '只有剧集 / 综艺等影视类条目支持添加其他季', status: 400 }
   }
   if (!tmdbConfigured(env)) return { error: '未配置 TMDB_API_KEY', status: 503 }
+
+  let tmdbId = item.tmdb_id ? String(item.tmdb_id).trim() : ''
+  if (!tmdbId) {
+    if (caps.source !== 'tmdb') {
+      return { error: '该条目尚未关联 TMDB 剧集，请先完成自动补全', status: 400 }
+    }
+    const resolved = await resolveTmdbTvId(env, item)
+    if ('error' in resolved) return resolved
+    tmdbId = resolved.tmdbId
+  }
 
   let details: TmdbDetails
   try {
@@ -56,9 +94,7 @@ async function loadContext(env: Env, db: D1Database, itemId: number): Promise<Se
   }
 
   const baseTitle = stripSeasonMarker((item.title as string) ?? '').trim() || details.displayTitle
-  const currentSeason =
-    seasonFromTitle((item.title as string) ?? '') ??
-    (typeof item.season === 'number' && item.season > 0 ? item.season : null)
+  const currentSeason = effectiveSeason(item)
   const existingRows = (
     await db
       .prepare('SELECT id, title, category, season, tmdb_id FROM items WHERE tmdb_id = ? OR category = ?')
@@ -66,7 +102,15 @@ async function loadContext(env: Env, db: D1Database, itemId: number): Promise<Se
       .all<ItemRow>()
   ).results
 
-  return { item, tmdbId, details, baseTitle, currentSeason, existingRows }
+  return {
+    item,
+    tmdbId,
+    details,
+    baseTitle,
+    currentSeason,
+    progressUnit: caps.progressUnit,
+    existingRows,
+  }
 }
 
 function buildPlan(ctx: SeriesContext): SeriesSeasonsPlan {
@@ -88,7 +132,11 @@ function buildPlan(ctx: SeriesContext): SeriesSeasonsPlan {
     return {
       seasonNumber: s.seasonNumber,
       name: s.name,
-      suggestedTitle: `${ctx.baseTitle} 第${s.seasonNumber}季`,
+      suggestedTitle: seasonTitleFollowingStyle(
+        ctx.baseTitle,
+        s.seasonNumber,
+        (ctx.item.title as string) ?? ''
+      ),
       year: s.year,
       airDate: s.airDate,
       episodeCount: s.episodeCount,
@@ -102,6 +150,7 @@ function buildPlan(ctx: SeriesContext): SeriesSeasonsPlan {
   return {
     seriesTitle: ctx.details.displayTitle || ctx.baseTitle,
     currentSeason: ctx.currentSeason,
+    progressUnit: ctx.progressUnit,
     seasons,
   }
 }
@@ -207,6 +256,16 @@ export async function addSeriesSeasons(
       await logActivity(db, row.id as number, 'created', `添加《${title}》`)
       created.push(mapItem(row))
     }
+  }
+
+  // 之前未关联 TMDB 的手工条目：补上解析到的 TMDB ID，下次不必重新搜索
+  if (created.length && !ctx.item.tmdb_id) {
+    await db
+      .prepare(
+        "UPDATE items SET tmdb_id = ?, updated_at = ? WHERE id = ? AND (tmdb_id IS NULL OR tmdb_id = '')"
+      )
+      .bind(ctx.tmdbId, nowISO(), ctx.item.id as number)
+      .run()
   }
 
   return { created, skipped }

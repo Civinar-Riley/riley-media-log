@@ -125,7 +125,7 @@ export function SeasonPicker({
             const disabled = isCurrent || isExisting
             const meta = [
               s.year ? `${s.year}` : '',
-              s.episodeCount ? `${s.episodeCount} 集` : '',
+              s.episodeCount ? `${s.episodeCount} ${plan.progressUnit || '集'}` : '',
               !s.released ? '未开播' : '',
             ]
               .filter(Boolean)
