@@ -39,6 +39,31 @@ export function seasonFromTitle(title: string): number | null {
 
 const SEASON_RE_G = new RegExp(SEASON_RE.source, 'gi')
 
+/** 保留标题里季号的书写风格：第（01）季 → 第（02）季、第 2 季 → 第 3 季、Season 2 → Season 3 */
+const SEASON_STYLE_RE = /(第\s*[（(]?\s*)(\d{1,3})(\s*[）)]?\s*季)|\b(season\s*)(\d{1,3})\b/i
+
+export function seasonTitleFollowingStyle(
+  baseTitle: string,
+  seasonNumber: number,
+  sourceTitle = ''
+): string {
+  const src = sourceTitle.trim()
+  const m = src.match(SEASON_STYLE_RE)
+  if (!m) return `${baseTitle} 第${seasonNumber}季`
+  const formatNumber = (digits: string) => {
+    const width = digits.length > 1 && digits.startsWith('0') ? digits.length : 0
+    return width ? String(seasonNumber).padStart(width, '0') : String(seasonNumber)
+  }
+  if (m[4] !== undefined) {
+    return src.replace(SEASON_STYLE_RE, (full: string, _pre, _digits, _post, _prefix, digits: string) => {
+      return full.slice(0, full.length - digits.length) + formatNumber(digits)
+    })
+  }
+  return src.replace(SEASON_STYLE_RE, (_full: string, pre: string, digits: string, post: string) => {
+    return pre + formatNumber(digits) + post
+  })
+}
+
 /** 去掉标题里的季号，用于 TMDB 搜索（TMDB 的剧集条目不分季，带季号会搜空） */
 export function stripSeasonMarker(title: string): string {
   const cleaned = title

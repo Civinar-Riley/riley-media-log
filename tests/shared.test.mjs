@@ -1,7 +1,7 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { parseFilters } from '../src/shared/filters.ts'
-import { seasonFromTitle, stripSeasonMarker } from '../src/shared/season.ts'
+import { seasonFromTitle, seasonTitleFollowingStyle, stripSeasonMarker } from '../src/shared/season.ts'
 import { categoryCapabilities, findCategoryCapabilities } from '../src/shared/categories.ts'
 import {
   AUTOFILL_FIELDS,
@@ -25,6 +25,16 @@ test('季号解析：中文数字 / 阿拉伯数字 / Season / 不误伤型号',
   assert.equal(stripSeasonMarker('某剧 第2季'), '某剧')
   assert.equal(stripSeasonMarker('某剧（第2季）'), '某剧')
   assert.equal(stripSeasonMarker('某剧'), '某剧')
+})
+
+test('季标题沿用原标题写法：补零 / 括号 / 空格 / Season', () => {
+  assert.equal(seasonTitleFollowingStyle('某剧', 3, '某剧 第2季'), '某剧 第3季')
+  assert.equal(seasonTitleFollowingStyle('某剧', 2, '某剧 第（01）季'), '某剧 第（02）季')
+  assert.equal(seasonTitleFollowingStyle('某剧', 11, '某剧 第（01）季'), '某剧 第（11）季')
+  assert.equal(seasonTitleFollowingStyle('某剧', 4, '某剧 第 3 季'), '某剧 第 4 季')
+  assert.equal(seasonTitleFollowingStyle('Show', 3, 'Show Season 2'), 'Show Season 3')
+  assert.equal(seasonTitleFollowingStyle('某剧', 3, '某剧 第二季'), '某剧 第3季')
+  assert.equal(seasonTitleFollowingStyle('某剧', 2, '某剧'), '某剧 第2季')
 })
 
 test('筛选参数解析：CSV、含逗号 JSON、白名单、默认排序与日期校验', () => {

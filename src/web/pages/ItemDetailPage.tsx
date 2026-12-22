@@ -98,7 +98,9 @@ export default function ItemDetailPage() {
   if (!item) return <p className="py-16 text-center text-faint">条目不存在，可能已被删除。</p>
 
   const inLists = new Set(item.lists.map((l) => l.id))
-  const supportsSeasons = Boolean(item.tmdb_id) && cats.capsOf(item.category).tmdbKind === 'tv'
+  const caps = cats.capsOf(item.category)
+  // TMDB 剧集类类别（剧集 / 综艺等）可直接补齐其他季；未关联 TMDB 时由服务端按同名自动匹配
+  const supportsSeasons = caps.tmdbKind === 'tv' && (Boolean(item.tmdb_id) || caps.source === 'tmdb')
 
   return (
     <div>
@@ -113,7 +115,7 @@ export default function ItemDetailPage() {
               className="btn"
               title="重新拉取条目数据"
               disabled={itemQ.isFetching}
-              onClick={() => invalidateLibrary(qc)}
+              onClick={() => void itemQ.refetch()}
             >
               <RefreshCw className={`h-4 w-4 ${itemQ.isFetching ? 'animate-spin' : ''}`} />
               刷新

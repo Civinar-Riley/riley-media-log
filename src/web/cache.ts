@@ -7,6 +7,7 @@ export function invalidateLibrary(qc: QueryClient): void {
     'title-suggest',
     'picker-search',
     'item',
+    'item-seasons',
     'stats',
     'status-counts',
     'facets',

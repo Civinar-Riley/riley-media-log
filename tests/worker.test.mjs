@@ -372,16 +372,154 @@ test('剧集其他季：列出 TMDB 各季、按 TMDB/标题判重并批量创�
   }
 })
 
-test('剧集其他季：未关联 TMDB 的条目给出明确提示', async () => {
+test('剧集其他季：未标季号的整剧条目按第 1 季计，不提示重复收录', async () => {
+  const db = createDb()
+  const sourceId = insertItem(db, {
+    title: '整剧条目',
+    category: 'series',
+    tmdb_id: '321',
+  })
+  const env = { DB: db, TMDB_API_KEY: 'test' }
+  const restore = stubFetch(async (input) => {
+    const url = new URL(String(input))
+    if (url.pathname === '/3/tv/321') {
+      return jsonResponse({
+        id: 321,
+        name: '整剧条目',
+        first_air_date: '2022-01-01',
+        vote_average: 7.5,
+        number_of_seasons: 2,
+        seasons: [
+          { season_number: 1, name: '第 1 季', episode_count: 8, air_date: '2022-01-01' },
+          { season_number: 2, name: '第 2 季', episode_count: 10, air_date: '2024-01-01' },
+        ],
+      })
+    }
+    throw new Error(`意外的请求：${url}`)
+  })
+  try {
+    const planRes = await itemsRoutes.request(`http://localhost/${sourceId}/seasons`, undefined, env)
+    assert.equal(planRes.status, 200)
+    const plan = await planRes.json()
+    assert.equal(plan.currentSeason, 1)
+    assert.equal(plan.seasons[0].existingItemId, sourceId)
+    assert.equal(plan.seasons[1].existingItemId, null)
+
+    const addRes = await itemsRoutes.request(
+      `http://localhost/${sourceId}/seasons`,
+      {
+        method: 'POST',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify({ seasons: [1, 2] }),
+      },
+      env
+    )
+    const added = await addRes.json()
+    assert.deepEqual(
+      added.created.map((i) => `${i.title}/${i.season}`),
+      ['整剧条目 第2季/2']
+    )
+    assert.equal(added.skipped[0].seasonNumber, 1)
+    assert.match(added.skipped[0].reason, /已存在/)
+  } finally {
+    restore()
+  }
+})
+
+test('剧集其他季：未关联 TMDB 且搜不到同名剧集时给出明确提示', async () => {
   const db = createDb()
   const id = insertItem(db, { title: '某剧 第1季', category: 'series', season: 1 })
-  const res = await itemsRoutes.request(`http://localhost/${id}/seasons`, undefined, {
-    DB: db,
-    TMDB_API_KEY: 'test',
+  const restore = stubFetch(async (input) => {
+    const url = new URL(String(input))
+    if (url.pathname === '/3/search/tv') return jsonResponse({ results: [] })
+    throw new Error(`意外的请求：${url}`)
   })
-  assert.equal(res.status, 400)
-  const body = await res.json()
-  assert.match(body.error, /尚未关联 TMDB/)
+  try {
+    const res = await itemsRoutes.request(`http://localhost/${id}/seasons`, undefined, {
+      DB: db,
+      TMDB_API_KEY: 'test',
+    })
+    assert.equal(res.status, 400)
+    const body = await res.json()
+    assert.match(body.error, /未在 TMDB 找到同名剧集/)
+  } finally {
+    restore()
+  }
+})
+
+test('综艺其他季：未关联 TMDB 时按同名自动匹配并补齐其他季', async () => {
+  const db = createDb()
+  const sourceId = insertItem(db, {
+    title: '火星情报局 第（1）季',
+    category: 'variety',
+    season: 1,
+    tmdb_id: null,
+  })
+  const env = { DB: db, TMDB_API_KEY: 'test' }
+  const restore = stubFetch(async (input) => {
+    const url = new URL(String(input))
+    if (url.pathname === '/3/search/tv') {
+      assert.equal(url.searchParams.get('query'), '火星情报局')
+      return jsonResponse({
+        results: [
+          { id: 66502, name: '火星情报局', first_air_date: '2016-04-01', vote_average: 8.1, poster_path: '/s.jpg' },
+        ],
+      })
+    }
+    if (url.pathname === '/3/tv/66502') {
+      return jsonResponse({
+        id: 66502,
+        name: '火星情报局',
+        first_air_date: '2016-04-01',
+        overview: '综艺简介',
+        vote_average: 8.1,
+        poster_path: '/series.jpg',
+        origin_country: ['CN'],
+        genres: [{ id: 10764, name: '真人秀' }],
+        number_of_episodes: 26,
+        number_of_seasons: 2,
+        seasons: [
+          { season_number: 1, name: '第一季', episode_count: 13, air_date: '2016-04-01' },
+          { season_number: 2, name: '第二季', episode_count: 13, air_date: '2016-11-04' },
+        ],
+      })
+    }
+    throw new Error(`意外的请求：${url}`)
+  })
+  try {
+    const planRes = await itemsRoutes.request(`http://localhost/${sourceId}/seasons`, undefined, env)
+    assert.equal(planRes.status, 200)
+    const plan = await planRes.json()
+    assert.equal(plan.seriesTitle, '火星情报局')
+    assert.equal(plan.currentSeason, 1)
+    assert.equal(plan.progressUnit, '期')
+    assert.equal(plan.seasons.length, 2)
+    assert.equal(plan.seasons[0].existingItemId, sourceId)
+    assert.equal(plan.seasons[1].existingItemId, null)
+
+    const addRes = await itemsRoutes.request(
+      `http://localhost/${sourceId}/seasons`,
+      {
+        method: 'POST',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify({ seasons: [1, 2] }),
+      },
+      env
+    )
+    assert.equal(addRes.status, 200)
+    const added = await addRes.json()
+    assert.equal(added.created.length, 1)
+    assert.equal(added.created[0].title, '火星情报局 第（2）季')
+    assert.equal(added.created[0].category, 'variety')
+    assert.equal(added.created[0].season, 2)
+    assert.equal(added.created[0].tmdb_id, '66502')
+    assert.equal(added.skipped[0].seasonNumber, 1)
+
+    const src = await db.prepare('SELECT tmdb_id FROM items WHERE id = ?').bind(sourceId).first()
+    assert.equal(src.tmdb_id, '66502')
+  } finally {
+    restore()
+  }
 })
 
 test('字段改名接口：多值字段合并去重、单值字段改名', async () => {

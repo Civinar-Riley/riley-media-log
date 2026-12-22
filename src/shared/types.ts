@@ -186,6 +186,8 @@ export interface SeriesSeasonOption {
 export interface SeriesSeasonsPlan {
   seriesTitle: string
   currentSeason: number | null
+  /** 该类别每集的称呼：剧集为「集」，综艺为「期」 */
+  progressUnit: string
   seasons: SeriesSeasonOption[]
 }
 

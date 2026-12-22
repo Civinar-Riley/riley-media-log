@@ -26,11 +26,9 @@ export default function RandomPage() {
   })
 
   const markDone = useMutation({
-    mutationFn: async (id: number) => {
-      await api.updateItem(id, { status: 'done' })
-      // 同步记一条观看流水，年度统计才会把它算进去
-      await api.addViewing(id, { watched_on: todayLocal(), comment: '看完标记' })
-    },
+    // 记一条观看流水；服务端会在同一次提交里把状态标为看过，年度统计也会算进去
+    mutationFn: (id: number) =>
+      api.addViewing(id, { watched_on: todayLocal(), comment: '看完标记' }),
     onMutate: () => setError(''),
     onSuccess: () => invalidateLibrary(qc),
     onError: (e) => setError(e instanceof Error ? e.message : '标记失败'),

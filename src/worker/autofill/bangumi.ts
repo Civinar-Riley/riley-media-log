@@ -63,7 +63,10 @@ async function bgmGet(env: Env, path: string): Promise<BgmRaw> {
   let lastError = ''
   for (let attempt = 0; attempt < 2; attempt++) {
     if (attempt > 0) await new Promise((r) => setTimeout(r, 800))
-    const res = await fetch(BGM_BASE + path, { headers: bgmHeaders(env) })
+    const res = await fetch(BGM_BASE + path, {
+      headers: bgmHeaders(env),
+      signal: AbortSignal.timeout(15_000),
+    })
     if (res.ok) return (await res.json()) as BgmRaw
     lastError = `${res.status}: ${(await res.text()).slice(0, 150)}`
     if (res.status !== 502 && res.status !== 503 && res.status !== 429) break
@@ -83,6 +86,7 @@ async function bgmSearchRaw(env: Env, keyword: string, type?: number): Promise<B
       method: 'POST',
       headers: { ...bgmHeaders(env), 'Content-Type': 'application/json' },
       body: JSON.stringify(body),
+      signal: AbortSignal.timeout(15_000),
     })
     if (res.ok) return ((await res.json()) as { data?: BgmRaw[] }).data ?? []
     lastError = `${res.status}: ${(await res.text()).slice(0, 150)}`
