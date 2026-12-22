@@ -1,6 +1,7 @@
 import { Hono } from 'hono'
 import {
   addSeasonsSchema,
+  batchDeleteSchema,
   itemCreateSchema,
   itemUpdateSchema,
   viewingCreateSchema,
@@ -131,6 +132,29 @@ itemsRoutes.get('/status-counts', async (c) => {
   const counts: Record<string, number> = { want: 0, watching: 0, done: 0, dropped: 0 }
   for (const r of rows.results) counts[r.status] = r.n
   return c.json(counts)
+})
+
+/** 当前筛选的全部条目 ID（列表页批量选择用） */
+itemsRoutes.get('/ids', async (c) => {
+  const where = buildWhere(parseFilters(new URLSearchParams(c.req.query())))
+  const wherePart = where.sql ? `WHERE ${where.sql}` : ''
+  const rows = await c.env.DB.prepare(`SELECT i.id FROM items i ${wherePart} ORDER BY i.id`)
+    .bind(...where.params)
+    .all<{ id: number }>()
+  return c.json({ ids: rows.results.map((r) => r.id) })
+})
+
+/** 批量删除条目（观看流水、动态、清单关联与补全快照随外键级联删除） */
+itemsRoutes.post('/batch-delete', async (c) => {
+  const data = await readBody(c, batchDeleteSchema)
+  if (data instanceof Response) return data
+  const ids = [...new Set(data.ids)]
+  const res = await c.env.DB.prepare(
+    'DELETE FROM items WHERE id IN (SELECT value FROM json_each(?))'
+  )
+    .bind(JSON.stringify(ids))
+    .run()
+  return c.json({ ok: true, deleted: res.meta.changes ?? 0 })
 })
 
 /** 其他季：列出 TMDB 剧集各季与库内收录情况（需已关联 TMDB 剧集 ID） */

@@ -1,7 +1,7 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { applyMigration, createDb, insertItem, saveCategories } from './helpers.mjs'
-import { applyAutofill, undoAutofill, searchCandidates } from '../src/worker/autofill/service.ts'
+import { applyAutofill, autofillFieldOptions, undoAutofill, searchCandidates } from '../src/worker/autofill/service.ts'
 import { fieldsRoutes } from '../src/worker/routes/fields.ts'
 import { itemsRoutes } from '../src/worker/routes/items.ts'
 import { statsRoutes } from '../src/worker/routes/stats.ts'
@@ -94,6 +94,34 @@ test('自动补全应用后同步修正类别，撤回恢复字段与类别', as
     assert.equal(after.episode_count, null)
     assert.equal(after.cover_url, '')
     assert.equal(after.tmdb_id, null)
+  } finally {
+    restore()
+  }
+})
+
+test('自动补全：预检字段选项同时返回覆盖项的旧值摘要与新值摘要', async () => {
+  const db = createDb()
+  const itemId = insertItem(db, {
+    title: '来活了兄弟',
+    category: 'series',
+    year: 2022,
+    regions: JSON.stringify(['日本']),
+  })
+  const env = { DB: db, TMDB_API_KEY: 'test' }
+  const restore = stubFetch(async (input) => {
+    const url = new URL(String(input))
+    if (url.pathname === '/3/tv/123') return jsonResponse(TV_DETAILS)
+    throw new Error(`意外的请求：${url}`)
+  })
+  try {
+    const opts = await autofillFieldOptions(env, itemId, 'tmdb', '123', undefined, 'tv')
+    assert.ok(!('error' in opts))
+    const year = opts.filled.find((f) => f.key === 'year')
+    assert.equal(year.preview, '2024')
+    assert.equal(year.current, '2022')
+    const regions = opts.filled.find((f) => f.key === 'regions')
+    assert.equal(regions.preview, '中国大陆')
+    assert.equal(regions.current, '日本')
   } finally {
     restore()
   }
@@ -573,6 +601,44 @@ test('其他季：原标题不带季号、季号记在字段里的条目，新�
   } finally {
     restore()
   }
+})
+
+test('批量删除与筛选 ID：按当前筛选取 ID，批量删除所选并忽略不存在的 ID', async () => {
+  const db = createDb()
+  const a = insertItem(db, { title: '电影 A', category: 'movie' })
+  const b = insertItem(db, { title: '电影 B', category: 'movie' })
+  const c = insertItem(db, { title: '剧集 C', category: 'series' })
+  const env = { DB: db }
+
+  const idsRes = await itemsRoutes.request('http://localhost/ids?category=movie', undefined, env)
+  assert.equal(idsRes.status, 200)
+  const { ids } = await idsRes.json()
+  assert.deepEqual([...ids].sort((x, y) => x - y), [a, b].sort((x, y) => x - y))
+
+  const delRes = await itemsRoutes.request(
+    'http://localhost/batch-delete',
+    {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ ids: [a, b, 999999] }),
+    },
+    env
+  )
+  assert.equal(delRes.status, 200)
+  assert.deepEqual(await delRes.json(), { ok: true, deleted: 2 })
+  const remaining = await db.prepare('SELECT id FROM items ORDER BY id').all()
+  assert.deepEqual(remaining.results.map((r) => r.id), [c])
+
+  const emptyRes = await itemsRoutes.request(
+    'http://localhost/batch-delete',
+    {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ ids: [] }),
+    },
+    env
+  )
+  assert.equal(emptyRes.status, 400)
 })
 
 test('字段改名接口：多值字段合并去重、单值字段改名', async () => {

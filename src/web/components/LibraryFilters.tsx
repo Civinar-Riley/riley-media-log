@@ -1,4 +1,5 @@
 import { useState } from 'react'
+import type { ReactNode } from 'react'
 import { Check, ChevronDown, ChevronLeft, Search, SlidersHorizontal, X } from 'lucide-react'
 import type { Facets, ItemFilters } from '../../shared/types'
 import { FINISH_LABELS, FINISH_STATUSES } from '../../shared/types'
@@ -147,7 +148,7 @@ function FilterEditor({
   )
 }
 
-export function LibraryFilters({ filters, facets, loading, error, onRetry, onChange, onClear }: {
+export function LibraryFilters({ filters, facets, loading, error, onRetry, onChange, onClear, extra }: {
   filters: ItemFilters
   facets?: Facets
   loading: boolean
@@ -155,6 +156,8 @@ export function LibraryFilters({ filters, facets, loading, error, onRetry, onCha
   onRetry: () => void
   onChange: (patch: Partial<ItemFilters>) => void
   onClear: () => void
+  /** 渲染在已选筛选行右侧的附加内容（如顶部翻页器） */
+  extra?: ReactNode
 }) {
   const [open, setOpen] = useState<FilterField | 'more' | null>(null)
   const { labelOf } = useCategories()
@@ -177,7 +180,7 @@ export function LibraryFilters({ filters, facets, loading, error, onRetry, onCha
         })}
         <button type="button" className={`btn h-8 px-2.5 text-xs ${extraCount ? 'border-brand/50 text-brand' : 'text-soft'}`} aria-haspopup="dialog" onClick={() => setOpen('more')}><SlidersHorizontal className="h-3.5 w-3.5" />更多筛选{extraCount > 0 && <span className="rounded bg-brand-soft px-1.5 text-brand">{extraCount}</span>}</button>
       </div>
-      {chips.length > 0 && (
+      {(chips.length > 0 || extra) && (
         <div className="mb-4 flex flex-wrap items-center gap-2" aria-label="已选筛选">
           {chips.map((chip) => (
             <span key={chip.id} className="inline-flex max-w-full items-center rounded-md border border-brand/25 bg-brand-soft/60 text-xs text-ink">
@@ -185,7 +188,8 @@ export function LibraryFilters({ filters, facets, loading, error, onRetry, onCha
               <button type="button" className="flex h-8 w-8 shrink-0 items-center justify-center rounded-r-md text-soft hover:bg-brand/10 hover:text-danger" aria-label={`移除${chip.label}`} onClick={chip.remove}><X className="h-3.5 w-3.5" /></button>
             </span>
           ))}
-          <button type="button" className="min-h-8 px-1 text-xs text-soft underline decoration-line underline-offset-4 hover:text-danger" onClick={onClear}>清空筛选</button>
+          {chips.length > 0 && <button type="button" className="min-h-8 px-1 text-xs text-soft underline decoration-line underline-offset-4 hover:text-danger" onClick={onClear}>清空筛选</button>}
+          {extra && <div className="ml-auto min-w-0 max-w-full">{extra}</div>}
         </div>
       )}
       <Modal open={open !== null} title={open === 'more' || open === null ? '添加筛选' : FILTER_FIELDS.find((f) => f.id === open)!.label} onClose={() => setOpen(null)}>

@@ -225,6 +225,7 @@ export function Pagination({
   total,
   onPage,
   onPageSize,
+  className = 'mt-6 justify-center',
 }: {
   page: number
   pageSize: number
@@ -232,6 +233,7 @@ export function Pagination({
   onPage: (p: number) => void
   /** 传入后显示「每页 N 条」选择器（10 的倍数） */
   onPageSize?: (n: number) => void
+  className?: string
 }) {
   const pages = Math.max(1, Math.ceil(total / pageSize))
   // 点省略号弹出跳页输入框：记录被点开的是第几个省略号
@@ -243,7 +245,7 @@ export function Pagination({
     if (i === 1 || i === pages || Math.abs(i - page) <= 1) nums.push(i)
     else if (nums[nums.length - 1] !== '…') nums.push('…')
   }
-  const sizeOptions = [...new Set([10, 20, 30, 50, 60, 100, pageSize])].sort((a, b) => a - b)
+  const sizeOptions = [...new Set([10, 20, 30, 50, 60, 100, 200, pageSize])].sort((a, b) => a - b)
   const closeJump = () => {
     setJumpAt(null)
     setJumpText('')
@@ -254,7 +256,7 @@ export function Pagination({
     closeJump()
   }
   return (
-    <div className="mt-6 flex flex-wrap items-center justify-center gap-x-3 gap-y-2 text-sm">
+    <div className={`flex flex-wrap items-center gap-x-3 gap-y-2 text-sm ${className}`}>
       {pages > 1 && (
         <>
           <button className="btn h-8 px-2.5" disabled={page <= 1} onClick={() => onPage(page - 1)}>
