@@ -39,34 +39,33 @@ def find_candidate(base, token, it, delay):
     """返回 (source, candidate)；搜不到或不唯一返回 (None, None)。"""
     title = it['title']
     year = it.get('year')
+    all_seen = []
 
     # 第一次：用条目自身标题，服务端按类别能力选源、按标题里的季号处理
     st, d = api_safe(base, token, '/api/autofill/preview', 'POST', {'item_id': it['id']})
     if st == 200:
-        uniq = match_unique(d.get('candidates', []), title, year)
+        all_seen = d.get('candidates', [])
+        uniq = match_unique(all_seen, title, year)
         if len(uniq) == 1:
             return d['source'], uniq[0]
         if len(uniq) > 1:
-            return None, ('ambiguous', d.get('candidates', []))
-    time.sleep(delay)
+            return None, ('ambiguous', all_seen)
 
-    # 变体兜底：只试最有希望的 3 种（去季号/去空格、去括号别名），且不再逐年重复
-    # 服务端 preview 对分季候选会额外打 TMDB 接口，变体太多会拖慢整批
-    variants = title_variants(title)[1:4]
-    all_seen = []
+    # 变体兜底：只试 1 次最干净的主标题（去季号/空格/括号说明）。
+    # 服务端 preview 对分季候选会额外打 TMDB 接口，变体多会明显拖慢整批。
+    variants = title_variants(title)[1:3]
     for v in variants:
         body = {'item_id': it['id'], 'query': v}
         if year:
             body['year'] = year  # 显式带年份，避免被条目自身年份过滤影响
         st, d = api_safe(base, token, '/api/autofill/preview', 'POST', body)
         if st != 200:
-            time.sleep(delay)
             continue
-        all_seen.extend(d.get('candidates', []))
-        uniq = match_unique(d.get('candidates', []), title, year)
+        cands = d.get('candidates', [])
+        all_seen.extend(cands)
+        uniq = match_unique(cands, title, year)
         if len(uniq) == 1:
             return d['source'], uniq[0]
-        time.sleep(delay)
     if all_seen:
         return None, ('no_unique', all_seen[:8])
     return None, None
