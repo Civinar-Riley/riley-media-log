@@ -19,6 +19,9 @@ jobs:
       - name: 安装依赖
         run: npm ci
 
+      - name: 生成 Worker 类型
+        run: npm run cf-typegen
+
       - name: 运行类型检查与回归测试
         run: |
           npm run check
