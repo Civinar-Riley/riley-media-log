@@ -1,7 +1,9 @@
 import { NavLink, Outlet, useNavigate } from 'react-router-dom'
-import { BarChart3, Dices, LibraryBig, ListChecks, LogOut, Palette, Plus, Settings2, SlidersHorizontal } from 'lucide-react'
+import { BarChart3, Dices, ExternalLink, LibraryBig, ListChecks, LogOut, Palette, Plus, Settings2, SlidersHorizontal } from 'lucide-react'
 import { useAuth } from '../auth'
 import { THEMES, useTheme } from '../theme'
+
+const REPO_URL = 'https://github.com/Civinar-Riley/riley-media-log'
 
 const NAV = [
   { to: '/', label: '片单', icon: LibraryBig },
@@ -85,6 +87,16 @@ export default function Layout() {
         </div>
         <div className="flex flex-col gap-1">
           <ThemeQuickToggle />
+          <a
+            className="btn-ghost btn w-full justify-start"
+            href={REPO_URL}
+            target="_blank"
+            rel="noreferrer"
+            title="直达 GitHub 仓库"
+          >
+            <ExternalLink className="h-4 w-4" />
+            <span className="text-sm">GitHub 仓库</span>
+          </a>
           <button
             className="btn-ghost btn w-full justify-start"
             onClick={async () => {
@@ -101,10 +113,22 @@ export default function Layout() {
       {/* 移动端顶栏 */}
       <header className="sticky top-0 z-30 flex items-center justify-between border-b border-line bg-card/85 px-4 py-3 backdrop-blur md:hidden">
         <Brand />
-        <button className="btn btn-primary h-8 px-3" onClick={() => navigate('/new')}>
-          <Plus className="h-4 w-4" />
-          记一笔
-        </button>
+        <div className="flex items-center gap-2">
+          <a
+            className="btn btn-ghost h-8 w-8 px-0"
+            href={REPO_URL}
+            target="_blank"
+            rel="noreferrer"
+            aria-label="直达 GitHub 仓库"
+            title="GitHub 仓库"
+          >
+            <ExternalLink className="h-4 w-4" />
+          </a>
+          <button className="btn btn-primary h-8 px-3" onClick={() => navigate('/new')}>
+            <Plus className="h-4 w-4" />
+            记一笔
+          </button>
+        </div>
       </header>
 
       <main className="pb-24 md:pb-10 md:pl-52">
