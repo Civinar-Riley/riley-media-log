@@ -112,7 +112,7 @@
 2. **配置本地密钥**：项目根目录创建 `.dev.vars`（已被 gitignore），写入 `AUTH_PASSWORD`（登录密码）、`SESSION_SECRET`（随机长字符串）、`API_TOKEN`（脚本令牌）三行即可，格式见指南；
 3. **初始化本地数据库**：`npm run db:migrate:local`；
 4. **启动**：`npm run dev`，打开 `http://localhost:5173`，输入 `AUTH_PASSWORD` 登录即用；
-5. **检查与测试**：`npm run check && npm test && python -I -B -X utf8 scripts/test_scripts.py`（类型检查、Worker 回归和脚本回归）。
+5. **检查与测试**：先安装脚本测试依赖 `python -m pip install openpyxl`，再运行 `npm run check && npm test && python -I -B -X utf8 scripts/test_scripts.py`（类型检查、Worker 回归和脚本回归）。
 
 **配置一览**
 
