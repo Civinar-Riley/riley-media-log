@@ -54,11 +54,17 @@ def find_candidate(base, token, it, delay):
     # 变体兜底：只试 1 次最干净的主标题（去季号/空格/括号说明）。
     # 服务端 preview 对分季候选会额外打 TMDB 接口，变体多会明显拖慢整批。
     variants = title_variants(title)[1:3]
-    for v in variants:
+    for index, v in enumerate(variants):
+        if index or delay:
+            time.sleep(delay)
         body = {'item_id': it['id'], 'query': v}
         if year:
             body['year'] = year  # 显式带年份，避免被条目自身年份过滤影响
-        st, d = api_safe(base, token, '/api/autofill/preview', 'POST', body)
+        for attempt in range(3):
+            st, d = api_safe(base, token, '/api/autofill/preview', 'POST', body)
+            if st != 429:
+                break
+            time.sleep(max(delay, min(2 ** attempt, 8)))
         if st != 200:
             continue
         cands = d.get('candidates', [])
@@ -122,7 +128,7 @@ def main():
     check_target(args.base, args.allow_remote)
 
     try:
-        items = fetch_all_items(args.base, token)
+        items = fetch_all_items(args.base, token, category=args.category)
     except RuntimeError as e:
         print(e, file=sys.stderr)
         sys.exit(1)
@@ -157,6 +163,17 @@ def main():
     else:
         out = None
 
+    checkpoint_count = 0
+
+    def checkpoint(force=False):
+        nonlocal checkpoint_count
+        if not out:
+            return
+        checkpoint_count += 1
+        if force or checkpoint_count >= 10:
+            save_report(report, out)
+            checkpoint_count = 0
+
     ok, ambiguous, no_unique, fail = 0, 0, 0, 0
     for idx, it in enumerate(pending, 1):
         source, cand = find_candidate(args.base, token, it, args.delay)
@@ -176,13 +193,13 @@ def main():
                 })
             print(f'[{idx}/{len(pending)}] ? {it["title"]}（{cand[0]}）')
             if out:
-                save_report(report, out)
+                checkpoint()
             continue
         if source is None:
             no_unique += 1
             print(f'[{idx}/{len(pending)}] - {it["title"]}（无候选）')
             if out:
-                save_report(report, out)
+                checkpoint()
             continue
 
         if args.dry_run:
@@ -195,6 +212,7 @@ def main():
             'source': source,
             'external_id': cand['externalId'],
             'fields': ['overview'],
+            'required_fields': ['overview'],
             'overwrite': False,
         }
         if cand.get('kind'):
@@ -214,11 +232,11 @@ def main():
             err = d.get('error') if isinstance(d, dict) else d
             report['errors'].append({'item_id': it['id'], 'title': it['title'], 'error': err})
             print(f'[{idx}/{len(pending)}] ✗ {it["title"]}: {err}')
-        save_report(report, out)
+        checkpoint()
         time.sleep(args.delay)
 
     if out:
-        save_report(report, out)
+        checkpoint(force=True)
     mode = '试运行' if args.dry_run else '完成'
     print(f'\n{mode}：可填/成功 {ok}，多个候选 {ambiguous}，无唯一匹配 {no_unique}，失败 {fail}')
     if out:

@@ -29,9 +29,18 @@ class MockStatement {
   }
 
   async run() {
+    if (/\bRETURNING\b/i.test(this.sql)) {
+      const rows = this.db.prepare(this.sql).all(...this.params)
+      return {
+        success: true,
+        results: rows,
+        meta: { changes: rows.length, last_row_id: Number(rows[0]?.id ?? 0) },
+      }
+    }
     const r = this.db.prepare(this.sql).run(...this.params)
     return {
       success: true,
+      results: [],
       meta: { changes: Number(r.changes ?? 0), last_row_id: Number(r.lastInsertRowid ?? 0) },
     }
   }
@@ -47,7 +56,16 @@ class MockD1 {
   }
 
   async batch(statements) {
-    return Promise.all(statements.map((s) => s.run()))
+    this.sqlite.exec('BEGIN IMMEDIATE')
+    try {
+      const results = []
+      for (const statement of statements) results.push(await statement.run())
+      this.sqlite.exec('COMMIT')
+      return results
+    } catch (error) {
+      this.sqlite.exec('ROLLBACK')
+      throw error
+    }
   }
 }
 

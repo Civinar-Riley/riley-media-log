@@ -85,7 +85,7 @@ export default function SettingsPage() {
       {/* 导出 */}
       <section className="card p-5">
         <h2 className="serif mb-1 font-medium text-ink">导出备份</h2>
-        <p className="mb-4 text-xs text-faint">CSV 用 Excel 直接打开；JSON 包含条目、观看流水、清单、动态、补全快照及类别/别名设置。片单页的导出按钮只导当前筛选结果。</p>
+        <p className="mb-4 text-xs text-faint">CSV 用 Excel 直接打开；JSON 包含条目、观看流水、清单、动态、补全快照及类别/别名设置。单次最多导出 20,000 条；CSV 超限会提示缩小范围，JSON 会标记截断。片单页的 CSV 导出只导当前筛选结果。</p>
         <div className="flex gap-2">
           <a className="btn" href="/api/export.csv">
             <Download className="h-4 w-4" />

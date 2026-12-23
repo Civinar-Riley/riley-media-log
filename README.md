@@ -112,7 +112,7 @@
 2. **配置本地密钥**：项目根目录创建 `.dev.vars`（已被 gitignore），写入 `AUTH_PASSWORD`（登录密码）、`SESSION_SECRET`（随机长字符串）、`API_TOKEN`（脚本令牌）三行即可，格式见指南；
 3. **初始化本地数据库**：`npm run db:migrate:local`；
 4. **启动**：`npm run dev`，打开 `http://localhost:5173`，输入 `AUTH_PASSWORD` 登录即用；
-5. **检查与测试**：`npm run check && npm test`（类型检查 + 核心逻辑回归：筛选解析 / 季号 / 类别能力 / 自动补全应用与撤回 / 字段改名）。
+5. **检查与测试**：`npm run check && npm test && python -I -B -X utf8 scripts/test_scripts.py`（类型检查、Worker 回归和脚本回归）。
 
 **配置一览**
 
@@ -142,12 +142,13 @@
 | **选择困难时** | 侧边栏「摇一摇」→ 从想看里随机摇一个，看完直接点「看完了」 |
 | **找某段时间看的东西** | 片单页「筛选」→ 观看日期区间 → 图表下钻也能到同样效果 |
 | **标签乱了** | 字段管理 → 选中值改名；改成已存在的名字即为合并，全局生效 |
-| **备份到 Excel** | 片单页右上角下载图标导出当前筛选，设置页导出全部 CSV/JSON |
-| **脚本批量读写** | 用 `API_TOKEN` 走 Bearer 调 `/api/*`，见下方开放接口 |
+| **备份到 Excel** | 片单页右上角下载图标导出当前筛选，设置页导出全部 CSV/JSON；单次最多 20,000 条，CSV 超限会要求缩小范围，JSON 会标记是否截断 |
+| **脚本批量读写** | 用 `API_TOKEN` 走 Bearer 调 `/api/*`，见下方开放接口；批量选择/删除单次最多 10,000 条 |
 | **手机上用** | 浏览器打开站点 → 添加到主屏幕（PWA），底部标签栏切换页面 |
 | **修改登录密码** | 设置页 → 登录密码 → 输入当前密码和新密码即可；改后立即生效，其他已登录设备需要重新登录 |
 | **给条目自动补全信息** | 详情页 → 自动补全 → 选数据源（影视走 TMDB，书漫走 Bangumi）→ 必要时切换检索类型（电影 / 剧集；当前类型搜不到会自动改搜另一类型）→ 搜索选择候选 → 勾选要填的字段（只填空位；标题默认在覆盖组，勾上即换成官方全名）→ 应用；检索类型与条目类别不一致时（如误把剧集建成电影），应用会同步修正类别并随补全一起撤回；分季条目会按「季号」取单季集数（不会把 TMDB 的整剧集数填进来），搜索时自动忽略标题里的季号和（美版）这类说明；填错了点「撤回」 |
 | **批量回填存量** | `python scripts/backfill.py --category movie --limit 20`：逐条给候选让你确认；`--auto` 则只应用「标题+年份完全一致」的；`--overwrite` 覆盖已有值（默认只填空位）；`--undo data/报告.json` 一键撤回整批；远程回填或撤回均须加 `--allow-remote` |
+| **批量回填简介** | 已有关联 TMDB / Bangumi ID：`python scripts/backfill_overview.py --dry-run`；没有外部 ID、按标题匹配：`python scripts/backfill_overview_search.py --dry-run --category movie`。两者都只在简介成功取得时提交，并保存报告供 `--undo` 撤回；搜索回填可用 `--delay` 控制请求间隔 |
 | **审计批量改动** | `python scripts/item_audit.py`：`snapshot` 改库前存快照 → `diff` 改库后对比变化 → `stats` 看各字段空值统计 → `logs --item-id N` 看某条目的补全流水；全部只读 |
 
 ## 🔌 开放接口
@@ -159,7 +160,7 @@
 | `POST /api/auth/login` · `POST /api/auth/logout` · `GET /api/auth/status` | 登录 / 登出 / 会话状态（免令牌） |
 | `POST /api/auth/change-password` | 修改登录密码（需登录，验证当前密码） |
 | `GET /api/items` | 条目列表，支持全部筛选参数（`q`、`category`、`status`、`tags`、`tag_mode=any/all`、`authors`、`actors`、`year_min` 等）与 `sort` / `order` / `page` 分页 |
-| `GET /api/items/duplicate` | 保存前按标题、类别、季号精确查重，不受列表分页影响 |
+| `GET /api/items/ids` · `POST /api/items/batch-delete` | 按当前筛选取 ID / 批量删除；筛选取 ID 与删除单次最多 10,000 条 |
 | `POST /api/items` | 新建条目（JSON） |
 | `GET /api/items/:id` | 条目详情（含观看流水、所在清单、动态） |
 | `PUT /api/items/:id` · `DELETE /api/items/:id` | 局部更新 / 删除条目 |

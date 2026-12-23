@@ -86,7 +86,10 @@ autofillRoutes.post('/apply', async (c) => {
   const data = await readBody(c, autofillApplySchema)
   if (data instanceof Response) return data
   const invalid = data.fields.filter((f) => !AUTOFILL_FIELDS.includes(f))
-  if (invalid.length) return c.json({ error: `不支持自动补全的字段：${invalid.join('、')}` }, 400)
+  const invalidRequired = (data.required_fields ?? []).filter((f) => !AUTOFILL_FIELDS.includes(f) || !data.fields.includes(f))
+  if (invalid.length || invalidRequired.length) {
+    return c.json({ error: `不支持的自动补全字段：${[...new Set([...invalid, ...invalidRequired])].join('、')}` }, 400)
+  }
   if (!sourceConfigured(c.env, data.source)) {
     return c.json(
       { error: data.source === 'tmdb' ? '未配置 TMDB_API_KEY' : 'Bangumi 未就绪', source: data.source },
@@ -103,11 +106,12 @@ autofillRoutes.post('/apply', async (c) => {
     data.fields,
     data.overwrite === true,
     data.season,
-    data.kind
+    data.kind,
+    data.required_fields ?? []
   )
   if ('error' in result && result.error) {
-    const status = result.error.includes('不存在') ? 404 : 400
-    return c.json({ ...result, error: result.error }, status)
+    const status = result.status ?? (result.error.includes('不存在') ? 404 : 400)
+    return c.json({ ...result, error: result.error }, status as 400 | 404 | 409 | 422 | 502 | 503)
   }
   return c.json(result)
 })
@@ -136,8 +140,8 @@ autofillRoutes.post('/fields', async (c) => {
   }
   const result = await autofillFieldOptions(c.env, data.item_id, data.source, data.external_id, data.season, data.kind)
   if ('error' in result) {
-    const status = result.error.includes('不存在') ? 404 : 400
-    return c.json({ ...result, error: result.error }, status)
+    const status = result.status ?? (result.error.includes('不存在') ? 404 : 502)
+    return c.json({ ...result, error: result.error }, status as 400 | 404 | 502 | 503)
   }
   return c.json(result)
 })

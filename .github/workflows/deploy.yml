@@ -19,6 +19,15 @@ jobs:
       - name: 安装依赖
         run: npm ci
 
+      - name: 运行类型检查与回归测试
+        run: |
+          npm run check
+          npm test
+          python -I -B -X utf8 scripts/test_scripts.py
+
+      - name: 构建应用
+        run: npm run build
+
       # ---------- 正式站（log.civinar.eu.cc）----------
       - name: 应用迁移（正式站）
         run: npx wrangler d1 migrations apply riley-media-log --remote

@@ -4,6 +4,7 @@ import { applyMigration, createDb, insertItem, saveCategories } from './helpers.
 import { applyAutofill, autofillFieldOptions, undoAutofill, searchCandidates } from '../src/worker/autofill/service.ts'
 import { fieldsRoutes } from '../src/worker/routes/fields.ts'
 import { itemsRoutes } from '../src/worker/routes/items.ts'
+import { listsRoutes } from '../src/worker/routes/lists.ts'
 import { statsRoutes } from '../src/worker/routes/stats.ts'
 import { buildWhere } from '../src/worker/filters.ts'
 
@@ -733,4 +734,133 @@ test('字段改名接口：多值字段合并去重、单值字段改名', async
   assert.deepEqual(await res2.json(), { updated: 1 })
   const rowA2 = await db.prepare('SELECT channel FROM items WHERE id = ?').bind(a).first()
   assert.equal(rowA2.channel, '哔哩哔哩')
+})
+
+test('自动补全 required_fields 缺失时拒绝写入任何字段', async () => {
+  const db = createDb()
+  const itemId = insertItem(db, { title: '无简介电影', category: 'movie' })
+  const restore = stubFetch(async () => jsonResponse({ ...MOVIE_DETAILS, overview: '' }))
+  try {
+    const result = await applyAutofill(
+      { DB: db, TMDB_API_KEY: 'test' }, db, itemId, 'tmdb', '456', ['overview'], false, undefined, 'movie', ['overview']
+    )
+    assert.equal(result.status, 422)
+    const item = await db.prepare('SELECT overview, tmdb_id FROM items WHERE id = ?').bind(itemId).first()
+    assert.equal(item.overview, '')
+    assert.equal(item.tmdb_id, null)
+    const log = await db.prepare('SELECT count(*) AS n FROM autofill_log').first()
+    assert.equal(log.n, 0)
+  } finally {
+    restore()
+  }
+})
+
+test('自动补全外部请求期间重新读取条目，保留并发手工简介', async () => {
+  const db = createDb()
+  const itemId = insertItem(db, { title: '并发编辑', category: 'movie' })
+  const restore = stubFetch(async () => {
+    db.sqlite.prepare('UPDATE items SET overview = ?, updated_at = ? WHERE id = ?')
+      .run('手工写的简介', '2026-12-23T01:00:00.000Z', itemId)
+    return jsonResponse(MOVIE_DETAILS)
+  })
+  try {
+    const result = await applyAutofill(
+      { DB: db, TMDB_API_KEY: 'test' }, db, itemId, 'tmdb', '456', ['overview'], false, undefined, 'movie'
+    )
+    assert.ok(result.skipped.includes('overview'))
+    const item = await db.prepare('SELECT overview FROM items WHERE id = ?').bind(itemId).first()
+    assert.equal(item.overview, '手工写的简介')
+  } finally {
+    restore()
+  }
+})
+
+test('D1 mock batch 遇到后续语句失败时回滚前序写入', async () => {
+  const db = createDb()
+  const itemId = insertItem(db, { title: '事务回滚' })
+  await assert.rejects(db.batch([
+    db.prepare('UPDATE items SET title = ? WHERE id = ?').bind('不应提交', itemId),
+    db.prepare('INSERT INTO table_that_does_not_exist (value) VALUES (?)').bind('failure'),
+  ]))
+  const item = await db.prepare('SELECT title FROM items WHERE id = ?').bind(itemId).first()
+  assert.equal(item.title, '事务回滚')
+})
+
+test('随机条目保留筛选语义并在空结果时返回 404', async () => {
+  const db = createDb()
+  insertItem(db, { title: '电影', category: 'movie' })
+  const seriesId = insertItem(db, { title: '剧集', category: 'series' })
+  const env = { DB: db }
+  const selected = await itemsRoutes.request('http://localhost/random?category=series', undefined, env)
+  assert.equal(selected.status, 200)
+  assert.equal((await selected.json()).id, seriesId)
+  const empty = await itemsRoutes.request('http://localhost/random?category=unknown', undefined, env)
+  assert.equal(empty.status, 404)
+})
+
+test('筛选 ID 超过 10000 条时返回明确上限错误', async () => {
+  const db = createDb()
+  const now = new Date().toISOString()
+  const insert = db.sqlite.prepare(
+    `INSERT INTO items (title, category, status, regions, tags, authors, directors, actors, created_at, updated_at)
+     VALUES (?, 'movie', 'want', '[]', '[]', '[]', '[]', '[]', ?, ?)`
+  )
+  for (let i = 0; i < 10001; i++) insert.run(`项目 ${i}`, now, now)
+  const response = await itemsRoutes.request('http://localhost/ids', undefined, { DB: db })
+  assert.equal(response.status, 400)
+  assert.match((await response.json()).error, /10000/)
+})
+
+test('批量加入清单只记录实际新增数量', async () => {
+  const db = createDb()
+  const first = insertItem(db, { title: '清单条目一' })
+  const second = insertItem(db, { title: '清单条目二' })
+  const now = new Date().toISOString()
+  db.sqlite.prepare('INSERT INTO lists (name, description, created_at) VALUES (?, ?, ?)').run('测试清单', '', now)
+  const env = { DB: db }
+
+  const add = (itemIds) => listsRoutes.request(
+    'http://localhost/1/items',
+    {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ item_ids: itemIds }),
+    },
+    env
+  )
+
+  const firstResponse = await add([first, second])
+  assert.equal(firstResponse.status, 200)
+  assert.deepEqual(await firstResponse.json(), { ok: true, added: 2 })
+
+  const duplicateResponse = await add([first])
+  assert.equal(duplicateResponse.status, 200)
+  assert.deepEqual(await duplicateResponse.json(), { ok: true, added: 0 })
+
+  const logs = await db.prepare(
+    "SELECT detail FROM activity_log WHERE action = 'list_changed' ORDER BY id"
+  ).all()
+  assert.deepEqual(logs.results.map((row) => row.detail), ['向清单「测试清单」添加了 2 个条目'])
+})
+
+test('批量加入清单的关联与动态日志在同一事务中回滚', async () => {
+  const db = createDb()
+  const itemId = insertItem(db, { title: '事务清单条目' })
+  const now = new Date().toISOString()
+  db.sqlite.prepare('INSERT INTO lists (name, description, created_at) VALUES (?, ?, ?)').run('事务清单', '', now)
+  db.sqlite.exec('DROP TABLE activity_log')
+
+  const response = await listsRoutes.request(
+    'http://localhost/1/items',
+    {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ item_ids: [itemId] }),
+    },
+    { DB: db }
+  )
+  assert.equal(response.status, 500)
+
+  const links = await db.prepare('SELECT item_id FROM list_items WHERE list_id = 1').all()
+  assert.deepEqual(links.results, [])
 })

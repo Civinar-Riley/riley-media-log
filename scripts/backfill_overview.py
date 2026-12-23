@@ -49,14 +49,14 @@ def save_report(report, path):
     os.replace(temporary, path)
 
 
-def item_source(it):
+def item_source(it, tmdb_kinds=None):
     """根据条目自身信息决定 (source, kind, external_id)；无外部 ID 返回 None。"""
     bgm = it.get('bgm_id')
     if bgm:
         return 'bangumi', None, str(bgm)
     tmdb = it.get('tmdb_id')
     if tmdb:
-        kind = 'movie' if it.get('category') == 'movie' else 'tv'
+        kind = (tmdb_kinds or {}).get(it.get('category'))
         return 'tmdb', kind, str(tmdb)
     return None
 
@@ -114,6 +114,16 @@ def main():
     args.base = (args.base or BASE).rstrip('/')
     check_target(args.base, args.allow_remote)
 
+    settings_status, settings = api_safe(args.base, token, '/api/settings')
+    if settings_status != 200 or not isinstance(settings, dict):
+        print(f'类别配置获取失败：{settings.get("error", settings_status) if isinstance(settings, dict) else settings_status}', file=sys.stderr)
+        sys.exit(1)
+    tmdb_kinds = {
+        category.get('id'): category.get('tmdbKind')
+        for category in settings.get('categories', [])
+        if category.get('id') and category.get('tmdbKind') in ('movie', 'tv')
+    }
+
     try:
         items = fetch_all_items(args.base, token)
     except RuntimeError as e:
@@ -124,7 +134,7 @@ def main():
     for it in items:
         if it.get('overview') and not args.overwrite:
             continue
-        src = item_source(it)
+        src = item_source(it, tmdb_kinds)
         if src:
             pending.append((it, src))
 

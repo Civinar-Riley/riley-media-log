@@ -65,6 +65,11 @@ export interface AppliedResult {
   logId: number
 }
 
+export interface AutofillFailure {
+  error: string
+  status?: number
+}
+
 /** 应用自动补全：默认只填空位；overwrite 为 true 时允许覆盖已有值（全部有快照可撤回） */
 export async function applyAutofill(
   env: Env,
@@ -75,10 +80,11 @@ export async function applyAutofill(
   requested: string[],
   overwrite = false,
   candidateSeason?: number,
-  kindOverride?: AutofillKind
-): Promise<AppliedResult | { error: string }> {
-  const item = await db.prepare('SELECT * FROM items WHERE id = ?').bind(itemId).first()
-  if (!item) return { error: '条目不存在' }
+  kindOverride?: AutofillKind,
+  requiredFields: string[] = []
+): Promise<AppliedResult | AutofillFailure> {
+  let item = await db.prepare('SELECT * FROM items WHERE id = ?').bind(itemId).first()
+  if (!item) return { error: '条目不存在', status: 404 }
   const categories = await readCategories(db)
   const caps = findCategoryCapabilities(categories, item.category as string)
   const kind: AutofillKind = kindOverride ?? caps.tmdbKind
@@ -93,13 +99,28 @@ export async function applyAutofill(
         ? await tmdbDetails(env, kind, externalId, season)
         : await bgmDetails(env, externalId)
   } catch (e) {
-    return { error: e instanceof Error ? e.message : '外部数据源请求失败' }
+    return { error: e instanceof Error ? e.message : '外部数据源请求失败', status: 502 }
   }
 
   await normalizeItemPeople(db, details.fields)
+  // 外部请求期间可能发生手工编辑，重新读取后再按最新值计算 patch。
+  const fresh = await db.prepare('SELECT * FROM items WHERE id = ?').bind(itemId).first()
+  if (!fresh) return { error: '条目已不存在', status: 404 }
+  item = fresh
+
   // 外部评分并入可填充字段，走统一的「只填空」流程
   const provided: Record<string, unknown> = { ...details.fields }
   if (details.rating !== null) provided.external_rating = details.rating
+
+  const missingRequired = requiredFields.filter(
+    (field) => !(field in provided) || isEmptyValue(field, provided[field])
+  )
+  if (missingRequired.length) {
+    return {
+      error: `外部源缺少必需字段：${missingRequired.join('、')}`,
+      status: 422,
+    }
+  }
 
   const patch: Record<string, unknown> = {}
   const logFields: Record<string, { before: unknown; after: unknown }> = {}
@@ -160,11 +181,9 @@ export async function applyAutofill(
 
   if (!Object.keys(patch).length) {
     return {
-      applied: {},
-      skipped,
-      logId: 0,
       error: '没有可填充的字段：所选字段都已有值，或外部源上没有对应数据',
-    } as AppliedResult & { error: string }
+      status: 400,
+    }
   }
 
   const now = new Date().toISOString()
@@ -179,22 +198,37 @@ export async function applyAutofill(
     .join('、')
 
   // 更新、快照、动态一起提交：中途失败不会留下「改了但没法撤回」的状态
-  const [, logResult] = await db.batch([
-    db.prepare(`UPDATE items SET ${sets.join(', ')} WHERE id = ?`).bind(...vals, itemId),
+  const update = db
+    .prepare(`UPDATE items SET ${sets.join(', ')} WHERE id = ? AND updated_at = ?`)
+    .bind(...vals, itemId, item.updated_at)
+  const logFieldsJson = JSON.stringify(logFields)
+  const [updateResult, logResult] = await db.batch([
+    update,
     db
       .prepare(
-        'INSERT INTO autofill_log (item_id, source, external_id, fields, applied_at) VALUES (?,?,?,?,?)'
+        `INSERT INTO autofill_log (item_id, source, external_id, fields, applied_at)
+         SELECT ?, ?, ?, ?, ?
+         WHERE EXISTS (SELECT 1 FROM items WHERE id = ? AND updated_at = ?)`
       )
-      .bind(itemId, source, externalId, JSON.stringify(logFields), now),
+      .bind(itemId, source, externalId, logFieldsJson, now, itemId, now),
     db
-      .prepare('INSERT INTO activity_log (item_id, action, detail, created_at) VALUES (?,?,?,?)')
+      .prepare(
+        `INSERT INTO activity_log (item_id, action, detail, created_at)
+         SELECT ?, ?, ?, ?
+         WHERE EXISTS (SELECT 1 FROM items WHERE id = ? AND updated_at = ?)`
+      )
       .bind(
         itemId,
         'autofill',
         `自动补全（${AUTOFILL_SOURCE_LABEL[source]}）：${appliedNames || '外部评分与外部 ID'}`,
+        now,
+        itemId,
         now
       ),
   ])
+  if (!updateResult.meta.changes || !logResult.meta.last_row_id) {
+    return { error: '条目在补全期间已被修改，请刷新后重试', status: 409 }
+  }
   const logId = logResult.meta.last_row_id as number
 
   return { applied: logFields, skipped, logId }
@@ -273,7 +307,7 @@ export async function autofillFieldOptions(
   candidateSeason?: number,
   kindOverride?: AutofillKind
 ): Promise<
-  | { error: string }
+  | { error: string; status?: number }
   | {
       available: AutofillFieldOption[]
       filled: AutofillFieldOption[]
@@ -298,7 +332,7 @@ export async function autofillFieldOptions(
           )
         : await bgmDetails(env, externalId)
   } catch (e) {
-    return { error: e instanceof Error ? e.message : '外部数据源请求失败' }
+    return { error: e instanceof Error ? e.message : '外部数据源请求失败', status: 502 }
   }
 
   await normalizeItemPeople(env.DB, details.fields)

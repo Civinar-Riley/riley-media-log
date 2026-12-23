@@ -5,6 +5,27 @@ import type { BgmType } from '../../shared/types'
 
 const BGM_BASE = 'https://api.bgm.tv'
 const UA = 'riley-media-log/0.1 (https://github.com/Civinar-Riley/riley-media-log)'
+const BGM_CACHE_TTL = 300
+
+async function readCachedJson<T>(url: string): Promise<T | null> {
+  if (typeof caches === 'undefined') return null
+  try {
+    const hit = await caches.default.match(new Request(url))
+    return hit ? ((await hit.json()) as T) : null
+  } catch {
+    return null
+  }
+}
+
+function cacheJson(url: string, value: unknown): void {
+  if (typeof caches === 'undefined') return
+    void caches.default.put(
+      new Request(url),
+      new Response(JSON.stringify(value), {
+        headers: { 'content-type': 'application/json', 'cache-control': `public, max-age=${BGM_CACHE_TTL}` },
+      })
+    ).catch(() => undefined)
+}
 
 export interface BgmCandidate {
   externalId: string
@@ -59,20 +80,36 @@ function bgmHeaders(env: Env): Record<string, string> {
   return h
 }
 
-async function bgmGet(env: Env, path: string): Promise<BgmRaw> {
-  // 上游偶发 502/429，自动重试一次
+async function bgmFetch(url: string, init: RequestInit, operation: string): Promise<Response> {
   let lastError = ''
-  for (let attempt = 0; attempt < 2; attempt++) {
-    if (attempt > 0) await new Promise((r) => setTimeout(r, 800))
-    const res = await fetch(BGM_BASE + path, {
-      headers: bgmHeaders(env),
-      signal: AbortSignal.timeout(15_000),
-    })
-    if (res.ok) return (await res.json()) as BgmRaw
-    lastError = `${res.status}: ${(await res.text()).slice(0, 150)}`
-    if (res.status !== 502 && res.status !== 503 && res.status !== 429) break
+  for (let attempt = 0; attempt < 3; attempt++) {
+    if (attempt > 0) await new Promise((resolve) => setTimeout(resolve, 400 * attempt))
+    try {
+      const res = await fetch(url, { ...init, signal: AbortSignal.timeout(15_000) })
+      if (res.ok) return res
+      lastError = `${res.status}: ${(await res.text()).slice(0, 150)}`
+      if (res.status !== 429 && res.status < 500) break
+      if (attempt < 2) {
+        const retryAfter = Number(res.headers.get('Retry-After'))
+        if (res.status === 429 && Number.isFinite(retryAfter) && retryAfter > 0) {
+          await new Promise((resolve) => setTimeout(resolve, Math.min(retryAfter * 1000, 8_000)))
+        }
+      }
+    } catch (error) {
+      lastError = error instanceof Error ? error.message : '网络错误'
+    }
   }
-  throw new Error(`Bangumi 请求失败（${lastError}）`)
+  throw new Error(`Bangumi ${operation}失败（${lastError}）`)
+}
+
+async function bgmGet(env: Env, path: string): Promise<BgmRaw> {
+  const url = BGM_BASE + path
+  const cached = await readCachedJson<BgmRaw>(url)
+  if (cached) return cached
+  const res = await bgmFetch(url, { headers: bgmHeaders(env) }, '请求')
+  const data = (await res.json()) as BgmRaw
+  cacheJson(url, data)
+  return data
 }
 
 async function bgmSearchRaw(env: Env, keyword: string, type?: number): Promise<BgmRaw[]> {
@@ -80,20 +117,21 @@ async function bgmSearchRaw(env: Env, keyword: string, type?: number): Promise<B
   // 注意：filter.type 必须是数字数组（[2]）；裸数字或字符串都会 400，
   // 且 Bangumi 的报错信息（illegal base64）有误导性
   if (type) body.filter = { type: [type] }
-  let lastError = ''
-  for (let attempt = 0; attempt < 2; attempt++) {
-    if (attempt > 0) await new Promise((r) => setTimeout(r, 800))
-    const res = await fetch(`${BGM_BASE}/v0/search/subjects?limit=8`, {
+  const cacheUrl = `${BGM_BASE}/v0/search/subjects?keyword=${encodeURIComponent(keyword)}&type=${type ?? ''}`
+  const cached = await readCachedJson<BgmRaw[]>(cacheUrl)
+  if (cached) return cached
+  const res = await bgmFetch(
+    `${BGM_BASE}/v0/search/subjects?limit=8`,
+    {
       method: 'POST',
       headers: { ...bgmHeaders(env), 'Content-Type': 'application/json' },
       body: JSON.stringify(body),
-      signal: AbortSignal.timeout(15_000),
-    })
-    if (res.ok) return ((await res.json()) as { data?: BgmRaw[] }).data ?? []
-    lastError = `${res.status}: ${(await res.text()).slice(0, 150)}`
-    if (res.status !== 502 && res.status !== 503 && res.status !== 429) break
-  }
-  throw new Error(`Bangumi 搜索失败（${lastError}）`)
+    },
+    '搜索'
+  )
+  const data = ((await res.json()) as { data?: BgmRaw[] }).data ?? []
+  cacheJson(cacheUrl, data)
+  return data
 }
 
 export function bgmConfigured(_env: Env): boolean {

@@ -294,6 +294,8 @@ def main():
             'fields': ALL_FIELDS,
             'overwrite': args.overwrite,
         }
+        if chosen.get('kind'):
+            apply_body['kind'] = chosen['kind']
         if chosen.get('seasonNumber') is not None:
             apply_body['season'] = chosen['seasonNumber']
         st, d = api_safe(args.base, token, '/api/autofill/apply', 'POST', apply_body)

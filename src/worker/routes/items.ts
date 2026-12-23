@@ -9,7 +9,7 @@ import {
 } from '../validate'
 import { addSeriesSeasons, planSeriesSeasons } from '../autofill/seasons'
 import { parseFilters, buildListQuery, buildWhere } from '../filters'
-import { mapItem, nowISO, logActivity, parseArr } from '../db'
+import { mapItem, nowISO, parseArr } from '../db'
 import { toPinyinText, toPinyinInitial } from '../pinyin'
 import { normalizeItemPeople, readCategories } from './settings'
 import { STATUS_LABELS } from '../../shared/types'
@@ -49,11 +49,17 @@ itemsRoutes.get('/', async (c) => {
 itemsRoutes.get('/random', async (c) => {
   const where = buildWhere(parseFilters(new URLSearchParams(c.req.query())))
   const wherePart = where.sql ? `WHERE ${where.sql}` : ''
+  const count = await c.env.DB.prepare(`SELECT COUNT(*) AS n FROM items i ${wherePart}`)
+    .bind(...where.params)
+    .first<{ n: number }>()
+  const total = count?.n ?? 0
+  if (!total) return c.json({ error: '没有符合条件的结果' }, 404)
+  const offset = Math.floor(Math.random() * total)
   const row = await c.env.DB.prepare(
     `SELECT i.*, (SELECT MAX(watched_on) FROM viewings v WHERE v.item_id = i.id) AS last_watched
-     FROM items i ${wherePart} ORDER BY RANDOM() LIMIT 1`
+     FROM items i ${wherePart} ORDER BY i.id LIMIT 1 OFFSET ?`
   )
-    .bind(...where.params)
+    .bind(...where.params, offset)
     .first()
   if (!row) return c.json({ error: '没有符合条件的结果' }, 404)
   return c.json(mapItem(row))
@@ -83,15 +89,15 @@ itemsRoutes.post('/', async (c) => {
   }
   await normalizeItemPeople(c.env.DB, data)
   const now = nowISO()
-  const row = await c.env.DB.prepare(
-    `INSERT INTO items
-       (title, pinyin, pinyin_initial, category, year, season, regions, tags, authors, directors, actors,
-        status, progress, episode_count, rating, cover_url, channel, finish_status, notes, review, overview, tmdb_id,
-        created_at, updated_at)
-     VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)
-     RETURNING *`
-  )
-    .bind(
+  const [inserted] = await c.env.DB.batch([
+    c.env.DB.prepare(
+      `INSERT INTO items
+         (title, pinyin, pinyin_initial, category, year, season, regions, tags, authors, directors, actors,
+          status, progress, episode_count, rating, cover_url, channel, finish_status, notes, review, overview, tmdb_id,
+          created_at, updated_at)
+       VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)
+       RETURNING *`
+    ).bind(
       data.title,
       toPinyinText(data.title),
       toPinyinInitial(data.title),
@@ -116,10 +122,13 @@ itemsRoutes.post('/', async (c) => {
       data.tmdb_id,
       now,
       now
-    )
-    .first()
-  await logActivity(c.env.DB, row!.id as number, 'created', `添加《${data.title}》`)
-  return c.json(mapItem(row!), 201)
+    ),
+    c.env.DB.prepare(
+      `INSERT INTO activity_log (item_id, action, detail, created_at)
+       VALUES (last_insert_rowid(), 'created', ?, ?)`
+    ).bind(`添加《${data.title}》`, now),
+  ])
+  return c.json(mapItem(inserted.results[0] as Record<string, unknown>), 201)
 })
 
 /** 状态计数：可按类别范围过滤（用于状态快捷条的徽标；注意需在 /:id 之前注册） */
@@ -139,9 +148,12 @@ itemsRoutes.get('/status-counts', async (c) => {
 itemsRoutes.get('/ids', async (c) => {
   const where = buildWhere(parseFilters(new URLSearchParams(c.req.query())))
   const wherePart = where.sql ? `WHERE ${where.sql}` : ''
-  const rows = await c.env.DB.prepare(`SELECT i.id FROM items i ${wherePart} ORDER BY i.id`)
+  const rows = await c.env.DB.prepare(`SELECT i.id FROM items i ${wherePart} ORDER BY i.id LIMIT 10001`)
     .bind(...where.params)
     .all<{ id: number }>()
+  if (rows.results.length > 10000) {
+    return c.json({ error: '筛选结果超过 10000 条，请缩小筛选范围后再全选' }, 400)
+  }
   return c.json({ ids: rows.results.map((r) => r.id) })
 })
 
@@ -238,27 +250,27 @@ itemsRoutes.put('/:id', async (c) => {
       vals.push(data[key])
     }
   }
+  const now = nowISO()
   sets.push('updated_at = ?')
-  vals.push(nowISO())
-  await c.env.DB.prepare(`UPDATE items SET ${sets.join(', ')} WHERE id = ?`).bind(...vals, id).run()
+  vals.push(now)
+  const update = c.env.DB
+    .prepare(`UPDATE items SET ${sets.join(', ')} WHERE id = ? AND updated_at = ?`)
+    .bind(...vals, id, old.updated_at)
 
   // 动态时间线：状态、评分单独记，其余字段合并成一条
+  const activities: { action: string; detail: string }[] = []
   const oldStatus = old.status as Status
   if (data.status !== undefined && data.status !== oldStatus) {
-    await logActivity(
-      c.env.DB,
-      id,
-      'status_changed',
-      `状态：${STATUS_LABELS[oldStatus]} → ${STATUS_LABELS[data.status]}`
-    )
+    activities.push({
+      action: 'status_changed',
+      detail: `状态：${STATUS_LABELS[oldStatus]} → ${STATUS_LABELS[data.status]}`,
+    })
   }
   if (data.rating !== undefined && data.rating !== old.rating) {
-    await logActivity(
-      c.env.DB,
-      id,
-      'rating_changed',
-      `评分：${old.rating ?? '未评'} → ${data.rating ?? '未评'}`
-    )
+    activities.push({
+      action: 'rating_changed',
+      detail: `评分：${old.rating ?? '未评'} → ${data.rating ?? '未评'}`,
+    })
   }
   const others = keys.filter((k) => {
     if (k === 'status' || k === 'rating') return false
@@ -269,13 +281,22 @@ itemsRoutes.put('/:id', async (c) => {
     return next !== prev
   })
   if (others.length) {
-    await logActivity(
-      c.env.DB,
-      id,
-      'updated',
-      `修改了：${others.map((k) => ITEM_FIELD_LABELS[k] ?? k).join('、')}`
-    )
+    activities.push({
+      action: 'updated',
+      detail: `修改了：${others.map((k) => ITEM_FIELD_LABELS[k] ?? k).join('、')}`,
+    })
   }
+
+  const results = await c.env.DB.batch([
+    update,
+    ...activities.map(({ action, detail }) =>
+      c.env.DB.prepare(
+        `INSERT INTO activity_log (item_id, action, detail, created_at)
+         SELECT ?, ?, ?, ? WHERE EXISTS (SELECT 1 FROM items WHERE id = ? AND updated_at = ?)`
+      ).bind(id, action, detail, now, id, now)
+    ),
+  ])
+  if (!results[0].meta.changes) return c.json({ error: '条目已被修改，请刷新后重试' }, 409)
 
   const fresh = await c.env.DB.prepare(
     `SELECT i.*, (SELECT MAX(watched_on) FROM viewings v WHERE v.item_id = i.id) AS last_watched
@@ -326,8 +347,15 @@ itemsRoutes.delete('/:id/viewings/:vid', async (c) => {
   const id = numId(c.req.param('id'))
   const vid = numId(c.req.param('vid'))
   if (id === null || vid === null) return c.json({ error: 'ID 不合法' }, 400)
-  const res = await c.env.DB.prepare('DELETE FROM viewings WHERE id = ? AND item_id = ?').bind(vid, id).run()
-  if (!res.meta.changes) return c.json({ error: '观看记录不存在' }, 404)
-  await logActivity(c.env.DB, id, 'viewing_removed', '删除了一条观看记录')
+  const now = nowISO()
+  const [, deleteResult] = await c.env.DB.batch([
+    c.env.DB.prepare(
+      `INSERT INTO activity_log (item_id, action, detail, created_at)
+       SELECT ?, 'viewing_removed', '删除了一条观看记录', ?
+       WHERE EXISTS (SELECT 1 FROM viewings WHERE id = ? AND item_id = ?)`
+    ).bind(id, now, vid, id),
+    c.env.DB.prepare('DELETE FROM viewings WHERE id = ? AND item_id = ?').bind(vid, id),
+  ])
+  if (!deleteResult.meta.changes) return c.json({ error: '观看记录不存在' }, 404)
   return c.json({ ok: true })
 })

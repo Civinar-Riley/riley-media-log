@@ -86,6 +86,9 @@ function ItemRow({
 
 /* ---------------- 主页面 ---------------- */
 
+const MAX_BULK_DELETE = 10_000
+const CSV_EXPORT_LIMIT = 20_000
+
 export default function ListPage() {
   const [sp, setSp] = useSearchParams()
   const navigate = useNavigate()
@@ -252,6 +255,10 @@ export default function ListPage() {
   }
 
   function toggleSelected(id: number) {
+    if (!selectedIds.has(id) && selectedIds.size >= MAX_BULK_DELETE) {
+      setBulkError(`一次最多选择 ${MAX_BULK_DELETE.toLocaleString()} 条`)
+      return
+    }
     setSelectedIds((prev) => {
       const next = new Set(prev)
       if (next.has(id)) next.delete(id)
@@ -266,6 +273,10 @@ export default function ListPage() {
   const selectedOutsidePage = [...selectedIds].some((id) => !pageIds.includes(id))
 
   function togglePageSelected() {
+    if (!allPageSelected && selectedIds.size + pageIds.filter((id) => !selectedIds.has(id)).length > MAX_BULK_DELETE) {
+      setBulkError(`一次最多选择 ${MAX_BULK_DELETE.toLocaleString()} 条`)
+      return
+    }
     setSelectedIds((prev) => {
       const next = new Set(prev)
       if (allPageSelected) pageIds.forEach((id) => next.delete(id))
@@ -276,6 +287,10 @@ export default function ListPage() {
 
   async function selectAllFiltered() {
     if (!total) return
+    if (total > MAX_BULK_DELETE) {
+      setBulkError(`筛选结果超过 ${MAX_BULK_DELETE.toLocaleString()} 条，请缩小范围后再全选`)
+      return
+    }
     setSelectingAll(true)
     setBulkError('')
     try {
@@ -363,6 +378,11 @@ export default function ListPage() {
           </>
         }
       />
+      {total > CSV_EXPORT_LIMIT && (
+        <p className="mb-3 text-xs text-danger">
+          当前筛选有 {total.toLocaleString()} 条，CSV 导出上限为 {CSV_EXPORT_LIMIT.toLocaleString()} 条；请缩小筛选范围后导出。
+        </p>
+      )}
 
       {/* 类别页签 */}
       <div className="mb-2.5 flex items-center gap-1.5 overflow-x-auto pb-1">
@@ -455,10 +475,11 @@ export default function ListPage() {
             <button
               type="button"
               className="btn h-8 px-2.5 text-xs"
-              disabled={selectingAll}
+              disabled={selectingAll || total > MAX_BULK_DELETE}
+              title={total > MAX_BULK_DELETE ? `请缩小筛选范围至 ${MAX_BULK_DELETE.toLocaleString()} 条以内` : undefined}
               onClick={() => void selectAllFiltered()}
             >
-              {selectingAll ? '选择中…' : `全选筛选结果（${total}）`}
+              {selectingAll ? '选择中…' : total > MAX_BULK_DELETE ? '结果过多，无法全选' : `全选筛选结果（${total}）`}
             </button>
           )}
           {selectedIds.size > 0 && (

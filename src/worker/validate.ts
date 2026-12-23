@@ -134,6 +134,11 @@ export const autofillApplySchema = z.object({
     .max(AUTOFILL_FIELDS.length),
   /** true 时允许覆盖已有值（默认只填空位） */
   overwrite: z.boolean().optional(),
+  /** 指定字段必须从外部源成功取得，否则整次应用不提交 */
+  required_fields: z
+    .array(z.string().trim().min(1).max(40))
+    .max(AUTOFILL_FIELDS.length)
+    .optional(),
 })
 
 export const autofillFieldOptionsSchema = z.object({

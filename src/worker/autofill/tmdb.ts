@@ -5,6 +5,25 @@ import { seasonFromTitle, stripSeasonMarker } from '../../shared/season'
 
 const TMDB_BASE = 'https://api.themoviedb.org/3'
 const IMG_BASE = 'https://image.tmdb.org/t/p/w780'
+const CACHE_TTL = 300
+
+async function readCachedJson<T>(cacheUrl: string): Promise<T | null> {
+  if (typeof caches === 'undefined') return null
+  try {
+    const hit = await caches.default.match(new Request(cacheUrl))
+    return hit ? ((await hit.json()) as T) : null
+  } catch {
+    return null
+  }
+}
+
+function cacheJson(cacheUrl: string, value: unknown): void {
+  if (typeof caches === 'undefined') return
+  const response = new Response(JSON.stringify(value), {
+    headers: { 'content-type': 'application/json', 'cache-control': `public, max-age=${CACHE_TTL}` },
+  })
+  void caches.default.put(new Request(cacheUrl), response).catch(() => undefined)
+}
 
 export interface TmdbCandidate {
   externalId: string
@@ -178,6 +197,11 @@ async function tmdbGet(env: Env, path: string, params: Record<string, string> = 
   url.searchParams.set('language', 'zh-CN')
   for (const [k, v] of Object.entries(params)) url.searchParams.set(k, v)
 
+  const cacheUrl = new URL(url)
+  cacheUrl.searchParams.delete('api_key')
+  const cached = await readCachedJson<TmdbRaw>(cacheUrl.toString())
+  if (cached) return cached
+
   let lastError = ''
   for (let attempt = 0; attempt < 3; attempt++) {
     if (attempt > 0) await new Promise((r) => setTimeout(r, 400 * attempt))
@@ -191,7 +215,11 @@ async function tmdbGet(env: Env, path: string, params: Record<string, string> = 
       lastError = e instanceof Error ? e.message : '网络错误'
       continue
     }
-    if (res.ok) return (await res.json()) as TmdbRaw
+    if (res.ok) {
+      const data = (await res.json()) as TmdbRaw
+      cacheJson(cacheUrl.toString(), data)
+      return data
+    }
     const text = await res.text()
     lastError = `${res.status}：${text.slice(0, 200)}`
     // 429/5xx 重试；其他（404 等）直接失败

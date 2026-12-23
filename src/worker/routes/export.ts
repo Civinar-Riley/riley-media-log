@@ -75,6 +75,9 @@ async function loadAll(
 
 exportRoutes.get('/export.csv', async (c) => {
   const [data, cats] = await Promise.all([loadAll(c), readCategories(c.env.DB)])
+  if (data.truncated) {
+    return c.json({ error: `当前结果有 ${data.total} 条，CSV 单次最多导出 20000 条，请缩小筛选范围` }, 413)
+  }
   const labelMap = new Map(cats.map((cat) => [cat.id, cat.label]))
   const lines = [
     CSV_HEADERS.map(csvCell).join(','),

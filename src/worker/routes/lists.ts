@@ -1,6 +1,6 @@
 import { Hono } from 'hono'
 import { listCreateSchema, listUpdateSchema, listAddItemsSchema, listOrderSchema, readBody } from '../validate'
-import { nowISO, logActivity, mapItem, batchInChunks } from '../db'
+import { nowISO, mapItem, batchInChunks } from '../db'
 
 export const listsRoutes = new Hono<{ Bindings: Env }>()
 
@@ -98,17 +98,23 @@ listsRoutes.post('/:id/items', async (c) => {
   if (missing.length) return c.json({ error: `条目不存在：${missing.join('、')}` }, 404)
 
   const now = nowISO()
-  const stmts = uniqueIds.map((itemId) =>
+  const [insertResult] = await c.env.DB.batch([
     c.env.DB.prepare(
       `INSERT INTO list_items (list_id, item_id, added_at, sort_order)
-       VALUES (?, ?, ?, (SELECT COALESCE(MAX(sort_order) + 1, 0) FROM list_items WHERE list_id = ?))
+       SELECT ?, CAST(j.value AS INTEGER), ?,
+         COALESCE((SELECT MAX(sort_order) + 1 FROM list_items WHERE list_id = ?), 0) + CAST(j.key AS INTEGER)
+       FROM json_each(?) AS j
+       WHERE true
        ON CONFLICT DO NOTHING`
-    ).bind(id, itemId, now, id)
-  )
-  const results = await c.env.DB.batch(stmts)
-  const added = results.reduce((n, r) => n + (r.meta.changes ?? 0), 0)
-  await logActivity(c.env.DB, null, 'list_changed', `向清单「${list.name as string}」添加了 ${added} 个条目`)
-  return c.json({ ok: true, added })
+    ).bind(id, now, id, JSON.stringify(uniqueIds)),
+    c.env.DB.prepare(
+      `INSERT INTO activity_log (item_id, action, detail, created_at)
+       SELECT NULL, 'list_changed', ? || changes() || ' 个条目', ?
+       WHERE changes() > 0`
+    ).bind(`向清单「${list.name as string}」添加了 `, now),
+  ])
+  const inserted = insertResult.meta.changes ?? 0
+  return c.json({ ok: true, added: inserted })
 })
 
 listsRoutes.delete('/:id/items/:itemId', async (c) => {
