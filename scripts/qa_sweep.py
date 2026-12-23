@@ -65,13 +65,18 @@ def api(path, method='GET', body=None, token=TOKEN, raw=False):
         },
     )
     try:
-        r = urllib.request.urlopen(req)
+        r = urllib.request.urlopen(req, timeout=30)
         data = r.read()
         if raw:
             return r, data
         return r.status, (json.loads(data) if data else None)
     except urllib.error.HTTPError as e:
-        return e.code, json.loads(e.read() or b'null')
+        raw = e.read() or b'null'
+        try:
+            return e.code, json.loads(raw)
+        except ValueError:
+            # 网关错误页可能是 HTML；保留 HTTP 状态码，避免 JSON 解码异常中断测试
+            return e.code, None
 
 
 # ---------------- 基准数据（不写死条数，任何数据集都能跑） ----------------

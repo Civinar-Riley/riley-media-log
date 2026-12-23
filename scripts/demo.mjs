@@ -14,7 +14,7 @@ const PY = process.platform === 'win32' ? 'python' : 'python3'
 
 // 本地 .env 补全变量（CI 上没有这个文件，变量直接来自 secrets）
 if (existsSync('.env')) {
-  for (const line of readFileSync('.env', 'utf8').split('\n')) {
+  for (const line of readFileSync('.env', 'utf8').split(/\r?\n/)) {
     const m = line.match(/^([A-Z_]+)=(.*)$/)
     if (m && !process.env[m[1]]) process.env[m[1]] = m[2].trim()
   }

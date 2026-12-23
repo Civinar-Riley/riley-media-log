@@ -6,6 +6,10 @@ on:
     - cron: '0 20 */2 * *'
   workflow_dispatch:
 
+concurrency:
+  group: demo-reset
+  cancel-in-progress: false
+
 jobs:
   reset:
     runs-on: ubuntu-latest

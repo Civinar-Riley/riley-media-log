@@ -49,11 +49,16 @@ def api(path, method='GET', body=None):
         },
     )
     try:
-        r = urllib.request.urlopen(req)
+        r = urllib.request.urlopen(req, timeout=30)
         data = r.read()
         return r.status, (json.loads(data) if data else None)
     except urllib.error.HTTPError as e:
-        return e.code, json.loads(e.read() or b'null')
+        raw = e.read() or b'null'
+        try:
+            return e.code, json.loads(raw)
+        except ValueError:
+            # 网关错误页可能是 HTML；保留 HTTP 状态码，避免 JSON 解码异常中断灌数
+            return e.code, None
 
 
 # title, category, year, regions, tags, directors, actors, authors, status, rating, channel, progress, finish, notes, review

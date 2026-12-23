@@ -15,6 +15,7 @@ import sys
 import tempfile
 import unittest
 from unittest.mock import patch
+from urllib.error import HTTPError
 from urllib.parse import parse_qs, urlparse
 
 sys.dont_write_bytecode = True
@@ -56,7 +57,7 @@ class ScriptTests(unittest.TestCase):
         self.stack.enter_context(contextlib.redirect_stdout(io.StringIO()))
         self.stack.enter_context(contextlib.redirect_stderr(io.StringIO()))
 
-    def run_import(self, rows, existing=()):
+    def run_import(self, rows, existing=(), encoding='utf-8'):
         posted = []
         def api(base, token, path, method, body):
             self.assertEqual((method, path), ('POST', '/api/items'))
@@ -64,12 +65,16 @@ class ScriptTests(unittest.TestCase):
             return 201, {'id': len(posted), **body}
         with tempfile.TemporaryDirectory() as directory:
             source = Path(directory) / 'items.json'
-            source.write_text(json.dumps(rows), encoding='utf-8')
+            source.write_text(json.dumps(rows), encoding=encoding)
             with patch.object(sys, 'argv', ['import_json', '--input', str(source), '--token', 'test-token']), \
                  patch.object(import_json, 'fetch_all_items', return_value=existing), \
                  patch.object(import_json, 'api', side_effect=api):
                 import_json.main()
         return posted
+
+    def test_import_accepts_utf8_bom(self):
+        posted = self.run_import([{'title': 'BOM title'}], encoding='utf-8-sig')
+        self.assertEqual([row['title'] for row in posted], ['BOM title'])
 
     def test_import_keeps_distinct_seasons_and_skips_same_season(self):
         base = {'title': 'Same show', 'category': 'series', 'year': 2024}
@@ -109,6 +114,16 @@ class ScriptTests(unittest.TestCase):
         with patch('urllib.request.urlopen', return_value=response):
             with self.assertRaises(RuntimeError):
                 common.api('http://localhost', 'test-token', '/api/items')
+
+    def test_qa_handles_html_http_error_and_sets_timeout(self):
+        error = HTTPError('http://localhost:5173/api/items?page_size=1', 502, 'Bad Gateway', {},
+                          io.BytesIO(b'<html>gateway</html>'))
+        with patch('urllib.request.urlopen', side_effect=error) as opener, \
+             patch.object(sys, 'argv', ['qa_sweep', '--token', 'test-token']), \
+             self.assertRaises(SystemExit) as exited:
+            runpy.run_path(str(SCRIPTS / 'qa_sweep.py'), run_name='__main__')
+        self.assertEqual(exited.exception.code, 1)
+        self.assertEqual(opener.call_args.kwargs['timeout'], 30)
 
     def test_excel_preserves_duplicate_rows_and_is_repeatable(self):
         import openpyxl

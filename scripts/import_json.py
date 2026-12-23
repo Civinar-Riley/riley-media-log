@@ -55,7 +55,7 @@ def main():
         sys.exit(1)
 
     try:
-        data = json.load(open(args.input, encoding='utf-8'))
+        data = json.load(open(args.input, encoding='utf-8-sig'))
     except Exception as e:
         print(f'读不了 JSON 文件：{e}', file=sys.stderr)
         sys.exit(1)
