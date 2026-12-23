@@ -27,7 +27,7 @@ jobs:
           python-version: '3.12'
 
       - name: 安装 Python 测试依赖
-        run: python -m pip install openpyxl
+        run: python -m pip install openpyxl pypinyin
 
       - name: 运行类型检查与回归测试
         run: |
